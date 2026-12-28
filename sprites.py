@@ -5,6 +5,20 @@ from timer import Timer # type: ignore
 from debug import global_profiler
 
 
+# Global shared cache so identical frames (e.g. water/coast/NPC sheets) are not
+# duplicated in RAM once per sprite instance (fixes 1 GB+ RAM usage on mobile).
+_SHARED_SCALED_CACHE = {}
+
+def _scale_cached(surf, zoom):
+	if zoom == 1.0:
+		return surf
+	key = (id(surf), zoom)
+	scaled = _SHARED_SCALED_CACHE.get(key)
+	if scaled is None:
+		scaled = pygame.transform.scale(surf, (max(1, int(surf.get_width() * zoom)), max(1, int(surf.get_height() * zoom))))
+		_SHARED_SCALED_CACHE[key] = scaled
+	return scaled
+
 # overworld sprites
 class Sprite(pygame.sprite.Sprite):
 	@global_profiler.profile_func()
@@ -13,7 +27,6 @@ class Sprite(pygame.sprite.Sprite):
 		# sprite setup
 		self.image = surface
 		self.original_image = surface
-		self.scaled_cache = {}
 		self.rect = self.image.get_rect(topleft = position)
 		self.z = z_layer
 		self.y_sort = self.rect.centery
@@ -21,10 +34,7 @@ class Sprite(pygame.sprite.Sprite):
 
 	@global_profiler.profile_func()
 	def get_scaled_image(self, zoom):
-		# image scaling
-		if zoom not in self.scaled_cache:
-			self.scaled_cache[zoom] = pygame.transform.scale(self.original_image, (int(self.original_image.get_width() * zoom), int(self.original_image.get_height() * zoom)))
-		return self.scaled_cache[zoom]
+		return _scale_cached(self.original_image, zoom)
 
 class BorderSprite(Sprite):
 	@global_profiler.profile_func()
@@ -73,22 +83,12 @@ class AnimatedSprite(Sprite):
 
 	@global_profiler.profile_func()
 	def get_scaled_image(self, zoom):
-		# check cache
-		if zoom not in self.scaled_cache:
-			if isinstance(self.original_frames, dict):
-				# Handle dictionary of states (e.g., Player, NPCs)
-				self.scaled_cache[zoom] = {}
-				for state, frames in self.original_frames.items():
-					self.scaled_cache[zoom][state] = [pygame.transform.scale(frame, (int(frame.get_width() * zoom), int(frame.get_height() * zoom))) for frame in frames]
-			else:
-				# Handle simple list of frames (e.g., water tiles)
-				self.scaled_cache[zoom] = [pygame.transform.scale(frame, (int(frame.get_width() * zoom), int(frame.get_height() * zoom))) for frame in self.original_frames]
-
-		# return scaled image
 		if isinstance(self.original_frames, dict):
-			return self.scaled_cache[zoom][self.get_state()][int(self.frame_index % len(self.frames[self.get_state()]))]
+			state = self.get_state()
+			frame = self.frames[state][int(self.frame_index % len(self.frames[state]))]
 		else:
-			return self.scaled_cache[zoom][int(self.frame_index % len(self.frames))]
+			frame = self.frames[int(self.frame_index % len(self.frames))]
+		return _scale_cached(frame, zoom)
 
 	@global_profiler.profile_func()
 	def update(self, delta_time, *args, **kwargs):

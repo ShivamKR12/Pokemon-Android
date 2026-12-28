@@ -3,10 +3,9 @@ from pygame.math import Vector2 as vector
 from sys import exit
 
 
-pygame.init()
-info = pygame.display.Info()
-WINDOW_WIDTH, WINDOW_HEIGHT = info.current_w, info.current_h
-pygame.quit()
+# Logical 16:9 pixel-art canvas (scaled on GPU via pygame.SCALED | FULLSCREEN)
+# Cuts CPU pixel fill ~5x and avoids giant duplicate surface caches on mobile.
+WINDOW_WIDTH, WINDOW_HEIGHT = 960, 540
 
 TILE_SIZE = 64 
 ANIMATION_SPEED = 6

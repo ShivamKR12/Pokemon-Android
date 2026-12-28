@@ -22,29 +22,35 @@ class JoyPad:
         self.buttons = pygame.sprite.Group()
         self.font = font
 
-        # button data
+        # button data (scaled proportionally with safe margins so nothing clips on edge-to-edge screens)
+        btn_r = max(36, int(min(WINDOW_WIDTH, WINDOW_HEIGHT) * 0.088))
+        btn_d = btn_r * 2
+        dpad_step = int(btn_r * 1.48)
+        right_cx = WINDOW_WIDTH - btn_r - dpad_step - 24
+        bottom_cy = WINDOW_HEIGHT - btn_r - dpad_step - 20
         button_data = {
-            'up': {'pos': (WINDOW_WIDTH - 250, WINDOW_HEIGHT - 400)},
-            'down': {'pos': (WINDOW_WIDTH - 250, WINDOW_HEIGHT - 100)},
-            'left': {'pos': (WINDOW_WIDTH - 400, WINDOW_HEIGHT - 250)},
-            'right': {'pos': (WINDOW_WIDTH - 100, WINDOW_HEIGHT - 250)},
-            'A': {'pos': (300, WINDOW_HEIGHT - 150)},
-            'B': {'pos': (150, WINDOW_HEIGHT - 350)},
-            'start': {'pos': (WINDOW_WIDTH / 2, 50)},
+            'up': {'pos': (right_cx, bottom_cy - dpad_step)},
+            'down': {'pos': (right_cx, bottom_cy + dpad_step)},
+            'left': {'pos': (right_cx - dpad_step, bottom_cy)},
+            'right': {'pos': (right_cx + dpad_step, bottom_cy)},
+            'A': {'pos': (btn_r + int(btn_r * 2.1), WINDOW_HEIGHT - btn_r - 24)},
+            'B': {'pos': (btn_r + 28, WINDOW_HEIGHT - btn_r - int(btn_r * 2.0))},
+            'start': {'pos': (WINDOW_WIDTH // 2, 34)},
         }
 
         self.last_touch_pos = None
         
         # button graphics
-        arrow_surf = self.font.render('v', False, COLORS['white'])
+        btn_font = pygame.font.Font(None, max(24, int(btn_r * 0.8)))
+        arrow_surf = btn_font.render('v', True, COLORS['white'])
         button_surfs = {
             'up': pygame.transform.rotate(arrow_surf, 180),
             'down': pygame.transform.rotate(arrow_surf, 0),
             'left': pygame.transform.rotate(arrow_surf, -90),
             'right': pygame.transform.rotate(arrow_surf, 90),
-            'A': self.font.render('A', False, COLORS['white']),
-            'B': self.font.render('B', False, COLORS['white']),
-            'start': self.font.render('Menu', False, COLORS['white']),
+            'A': btn_font.render('A', True, COLORS['white']),
+            'B': btn_font.render('B', True, COLORS['white']),
+            'start': pygame.font.Font(None, max(22, int(btn_r * 0.62))).render('Menu', True, COLORS['white']),
         }
 
         # create buttons
@@ -53,19 +59,19 @@ class JoyPad:
 
             if key == 'start':
                 # rectangular start button
-                padding = 20
+                padding = 18
                 width = text_surf.get_width() + padding * 2
-                height = 60
+                height = max(38, int(btn_r * 0.85))
                 
-                surf = pygame.Surface((width, height), pygame.SRCALPHA).convert_alpha()
-                pygame.draw.rect(surf, (*pygame.Color(COLORS['dark'])[:3], 128), (0, 0, width, height), 0, 20) # Draw with 128 alpha
+                surf = pygame.Surface((width, height), pygame.SRCALPHA, 32).convert_alpha()
+                pygame.draw.rect(surf, (*pygame.Color(COLORS['dark'])[:3], 135), (0, 0, width, height), 0, height // 2)
                 text_rect = text_surf.get_rect(center = (width / 2, height / 2))
             
             else: 
                 # circular buttons
-                surf = pygame.Surface((200, 200), pygame.SRCALPHA).convert_alpha()
-                pygame.draw.circle(surf, (*pygame.Color(COLORS['dark'])[:3], 128), (100, 100), 100) # Draw with 128 alpha
-                text_rect = text_surf.get_rect(center = (100, 100))
+                surf = pygame.Surface((btn_d, btn_d), pygame.SRCALPHA, 32).convert_alpha()
+                pygame.draw.circle(surf, (*pygame.Color(COLORS['dark'])[:3], 135), (btn_r, btn_r), btn_r)
+                text_rect = text_surf.get_rect(center = (btn_r, btn_r))
             
             surf.blit(text_surf, text_rect)
             button_surf = surf

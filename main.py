@@ -28,7 +28,7 @@ class Game:
 	@global_profiler.profile_func()
 	def __init__(self):
 		pygame.init()
-		self.display_surface = pygame.display.set_mode((WINDOW_WIDTH, WINDOW_HEIGHT), pygame.FULLSCREEN)
+		self.display_surface = pygame.display.set_mode((WINDOW_WIDTH, WINDOW_HEIGHT), pygame.SCALED | pygame.FULLSCREEN)
 		self.clock = pygame.time.Clock()
 
 		# timers
@@ -56,7 +56,7 @@ class Game:
 		}
 
 		# groups 
-		self.all_sprites = AllSprites(zoom = 2.0)
+		self.all_sprites = AllSprites(zoom = 1.0)
 		self.collision_sprites = pygame.sprite.Group()
 		self.character_sprites = pygame.sprite.Group()
 		self.transition_sprites = pygame.sprite.Group()
@@ -416,7 +416,7 @@ class Game:
 	@global_profiler.profile_func()
 	def run(self):
 		while True:
-			delta_time = self.clock.tick() / 1000
+			delta_time = min(0.05, self.clock.tick(60) / 1000)
 			global_profiler.start_frame()
 			self.display_surface.fill('black')
 
