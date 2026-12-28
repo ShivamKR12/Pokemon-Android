@@ -41,7 +41,7 @@ class Entity(AnimatedSprite):
 		# loop over frames
 		self.frame_index += ANIMATION_SPEED * delta_time
 		self.image = self.frames[self.get_state()][int(self.frame_index % len(self.frames[self.get_state()]))]
-		self.rect = self.image.get_frect(center = self.rect.center)
+		self.rect = self.image.get_rect(center = self.rect.center)
 
 	@global_profiler.profile_func()
 	def change_facing_direction(self, target_position):

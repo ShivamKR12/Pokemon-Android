@@ -7,8 +7,6 @@ from collections import deque
 from contextlib import contextmanager
 from functools import wraps
 from typing import Any, Callable, Dict, Generator, List, Optional
-import numpy as np
-from numpy.typing import NDArray
 
 pygame.init()
 font = pygame.font.Font(None, 50)
@@ -129,14 +127,16 @@ class Profiler:
             if not times:
                 continue
 
-            arr: NDArray[np.float64] = np.array(times, dtype=np.float64) * 1000.0
+            arr = sorted(t * 1000.0 for t in times)
+            p99_idx = min(len(arr) - 1, int(0.99 * (len(arr) - 1)))
+            total_ms = sum(arr)
             report[category] = {
                 'Calls': len(arr),
-                'Avg_ms': round(float(np.mean(arr)), 3),
-                'Min_ms': round(float(np.min(arr)), 3),
-                'Max_ms': round(float(np.max(arr)), 3),
-                'P99_ms': round(float(np.percentile(arr, 99)), 3),
-                'Total_Time_ms': round(float(np.sum(arr)), 3),
+                'Avg_ms': round(total_ms / len(arr), 3),
+                'Min_ms': round(arr[0], 3),
+                'Max_ms': round(arr[-1], 3),
+                'P99_ms': round(arr[p99_idx], 3),
+                'Total_Time_ms': round(total_ms, 3),
             }
 
         filepath = join(directory, filename) if directory else filename

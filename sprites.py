@@ -14,7 +14,7 @@ class Sprite(pygame.sprite.Sprite):
 		self.image = surface
 		self.original_image = surface
 		self.scaled_cache = {}
-		self.rect = self.image.get_frect(topleft = position)
+		self.rect = self.image.get_rect(topleft = position)
 		self.z = z_layer
 		self.y_sort = self.rect.centery
 		self.hitbox = self.rect.copy()
@@ -115,7 +115,7 @@ class MonsterSprite(pygame.sprite.Sprite):
 		# sprite setup
 		super().__init__(groups)
 		self.image = self.frames[self.state][self.frame_index]
-		self.rect = self.image.get_frect(center = position)
+		self.rect = self.image.get_rect(center = position)
 
 		# timers 
 		self.timers = {
@@ -195,7 +195,7 @@ class MonsterOutlineSprite(pygame.sprite.Sprite):
 		self.frames = frames
 
 		self.image = self.frames[self.monster_sprite.state][self.monster_sprite.frame_index]
-		self.rect = self.image.get_frect(center = self.monster_sprite.rect.center)
+		self.rect = self.image.get_rect(center = self.monster_sprite.rect.center)
 
 	@global_profiler.profile_func()
 	def update(self, _):
@@ -219,7 +219,7 @@ class MonsterNameSprite(pygame.sprite.Sprite):
 		self.image = pygame.Surface((text_surf.get_width() + 2 * padding, text_surf.get_height() + 2 * padding)).convert()
 		self.image.fill(COLORS['white'])
 		self.image.blit(text_surf, (padding, padding))
-		self.rect = self.image.get_frect(midtop = pos)
+		self.rect = self.image.get_rect(midtop = pos)
 
 	@global_profiler.profile_func()
 	def update(self, _):
@@ -237,8 +237,8 @@ class MonsterLevelSprite(pygame.sprite.Sprite):
 
 		# surface
 		self.image = pygame.Surface((60,26)).convert()
-		self.rect = self.image.get_frect(topleft = pos) if entity == 'player' else self.image.get_frect(topright = pos)
-		self.xp_rect = pygame.FRect(0,self.rect.height - 2,self.rect.width,2)
+		self.rect = self.image.get_rect(topleft = pos) if entity == 'player' else self.image.get_rect(topright = pos)
+		self.xp_rect = pygame.Rect(0,self.rect.height - 2,self.rect.width,2)
 		
 		# text cache
 		self.cached_level = -1
@@ -253,7 +253,7 @@ class MonsterLevelSprite(pygame.sprite.Sprite):
 			self.cached_level = self.monster_sprite.monster.level
 			self.text_surf = self.font.render(f'Lvl {self.cached_level}', False, COLORS['black'])
 
-		text_rect = self.text_surf.get_frect(center = (self.rect.width / 2, self.rect.height / 2))
+		text_rect = self.text_surf.get_rect(center = (self.rect.width / 2, self.rect.height / 2))
 		self.image.blit(self.text_surf, text_rect)
 		draw_bar(self.image, self.xp_rect, self.monster_sprite.monster.xp, self.monster_sprite.monster.level_up, COLORS['black'], COLORS['white'], 0)
 
@@ -269,7 +269,7 @@ class MonsterStatsSprite(pygame.sprite.Sprite):
 		
 		# surface
 		self.image = pygame.Surface(size).convert()
-		self.rect = self.image.get_frect(midbottom = pos)
+		self.rect = self.image.get_rect(midbottom = pos)
 		self.font = font
 		self.z = BATTLE_LAYERS['overlay']
 		
@@ -292,21 +292,21 @@ class MonsterStatsSprite(pygame.sprite.Sprite):
 					if int(value) != self.cached_health:
 						self.cached_health = int(value)
 						self.health_surf = self.font.render(f'{self.cached_health}/{max_value}', False, COLORS['black'])
-					text_rect = self.health_surf.get_frect(topleft = (self.rect.width * 0.05, index * self.rect.height / 2))
+					text_rect = self.health_surf.get_rect(topleft = (self.rect.width * 0.05, index * self.rect.height / 2))
 					self.image.blit(self.health_surf, text_rect)
 				
 				else: # energy
 					if int(value) != self.cached_energy:
 						self.cached_energy = int(value)
 						self.energy_surf = self.font.render(f'{self.cached_energy}/{max_value}', False, COLORS['black'])
-					text_rect = self.energy_surf.get_frect(topleft = (self.rect.width * 0.05, index * self.rect.height / 2))
+					text_rect = self.energy_surf.get_rect(topleft = (self.rect.width * 0.05, index * self.rect.height / 2))
 					self.image.blit(self.energy_surf, text_rect)
 
-				bar_rect = pygame.FRect(text_rect.bottomleft + vector(0,-2), (self.rect.width * 0.9, 4))
+				bar_rect = pygame.Rect(text_rect.bottomleft + vector(0,-2), (self.rect.width * 0.9, 4))
 				draw_bar(self.image, bar_rect, value, max_value, color, COLORS['black'], 2)
 			
 			else: # initiative
-				init_rect = pygame.FRect((0, self.rect.height - 2), (self.rect.width, 2)) 
+				init_rect = pygame.Rect((0, self.rect.height - 2), (self.rect.width, 2)) 
 				draw_bar(self.image, init_rect, value, max_value, color, COLORS['white'], 0)
 
 		# destroy stats

@@ -182,7 +182,7 @@ def draw_bar(surface, rect, value, max_value, color, bg_color, radius = 1):
 	# background
 	bg_rect = rect.copy()
 	progress = max(0, min(rect.width,value * ratio))
-	progress_rect = pygame.FRect(rect.topleft, (progress,rect.height))
+	progress_rect = pygame.Rect(rect.topleft, (progress,rect.height))
 	pygame.draw.rect(surface, bg_color, bg_rect, 0, radius)
 	pygame.draw.rect(surface, color, progress_rect, 0, radius)
 

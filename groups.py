@@ -16,7 +16,7 @@ class AllSprites(pygame.sprite.Group):
 		self.shadow_surf = import_image('graphics', 'other', 'shadow')
 		self.notice_surf = import_image('graphics', 'ui', 'notice')
 		
-		self.camera_rect = self.display_surface.get_frect()
+		self.camera_rect = self.display_surface.get_rect()
 		
 		self.shadow_cache = {}
 		self.notice_cache = {}
@@ -38,14 +38,14 @@ class AllSprites(pygame.sprite.Group):
 		for layer in (bg_sprites, main_sprites, fg_sprites):
 			# y-sort
 			for sprite in layer:
-				cull_rect = pygame.FRect(0,0, sprite.rect.width * self.zoom, sprite.rect.height * self.zoom)
+				cull_rect = pygame.Rect(0,0, sprite.rect.width * self.zoom, sprite.rect.height * self.zoom)
 				cull_rect.center = (vector(sprite.rect.center) - self.offset) * self.zoom
 
 				if self.camera_rect.colliderect(cull_rect):
 					self.rendered_sprite_count += 1
 
 					scaled_image = sprite.get_scaled_image(self.zoom)
-					scaled_rect = scaled_image.get_frect(center = cull_rect.center)
+					scaled_rect = scaled_image.get_rect(center = cull_rect.center)
 
 					# shadow
 					if isinstance(sprite, Entity):
@@ -67,7 +67,7 @@ class AllSprites(pygame.sprite.Group):
 							self.notice_cache[self.zoom] = pygame.transform.scale(self.notice_surf, scaled_notice_size)
 						
 						scaled_notice = self.notice_cache[self.zoom]
-						notice_rect = scaled_notice.get_frect(midbottom = scaled_rect.midtop)
+						notice_rect = scaled_notice.get_rect(midbottom = scaled_rect.midtop)
 						self.display_surface.blit(scaled_notice, notice_rect)
 
 class BattleSprites(pygame.sprite.Group):

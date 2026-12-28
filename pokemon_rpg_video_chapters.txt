@@ -1,0 +1,56 @@
+00:00 Introduction – What We're Building
+00:05 Project Setup and Pygame Community Edition
+00:10 Creating the Tile Maps in Tiled
+00:15 Loading Maps and Building the Game World
+00:20 Sprite Groups and Basic Game Objects
+00:25 Map Markers, Player Spawn Points and Level Data
+00:30 Player Input and Movement
+00:35 The Game Loop, Clock and Delta Time
+00:40 Custom Sprite Drawing and Camera Rendering
+00:50 Loading Multiple Maps
+00:55 Animated Tiles and Water
+01:05 Tile Layers, Draw Order and Terrain
+01:15 Coastline Tiles and Tile Variations
+01:20 Organizing Terrain and Animation Data
+01:25 Importing Character Assets
+01:40 Player Animation and Character Sprites
+01:50 Player Placement and World Depth Sorting
+02:00 Z-Ordering and Rendering World Objects
+02:10 Collision Objects and Hitboxes
+02:20 Player Collision and Interaction with Characters
+02:50 Talking to Characters
+03:10 Building the Dialogue System
+03:30 Dialogue UI, Text and Screen Overlay
+03:40 Character Facing and Interaction Blocking
+04:00 Level Transitions and Fade Effects
+04:20 Starting the Monster Index and Battle UI
+04:30 Monster Index Layout and Navigation
+05:20 Displaying Monsters and Their Data
+05:30 Experience Points and Level-Up Progress
+06:15 Monster Stats, Abilities and UI Layout
+06:30 Setting Up the Battle Scene
+06:40 Creating Battle Monster Sprites
+07:15 Battle Initiative and Turn Readiness
+07:40 Monster Highlights and Selection Effects
+08:00 Battle Menu and Action Selection
+08:20 Battle Input and Menu Navigation
+08:30 Attack Options and Switching Monsters
+08:50 Selecting Attack Targets
+09:05 Executing Attacks and Managing Attack State
+09:10 Damage Calculation and Attack Power
+09:20 Elemental Effectiveness and Defense
+09:30 Removing Defeated Monsters and Battle Cleanup
+09:40 Opponent Turns and Target Selection
+09:55 Experience Rewards and Leveling Up
+10:00 Catching Wild Monsters
+10:05 Battle Effects and Timed Sprites
+10:10 Defending and Damage Reduction
+10:20 Nurse/Healing Setup and Trainer Progress
+10:30 Returning from Battles to the Overworld
+10:35 Random Wild Monster Encounters
+10:45 Preparing Monsters for Encounters
+10:50 Monster Evolution System
+11:05 Evolution Text and Animation
+11:15 Importing Audio and Sound Effects
+11:20 Playing Attack Sounds
+11:25 Tutorial Wrap-Up

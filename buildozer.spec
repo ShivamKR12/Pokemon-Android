@@ -24,7 +24,7 @@ icon.adaptive_background.filename = %(source.dir)s/graphics/icons/icon_bg.png
 version = 1.0
 
 # (list) Application requirements
-requirements = python3==3.10.12,hostpython3==3.10.12,pygame
+requirements = python3==3.10.12,hostpython3==3.10.12,pygame,pytmx
 
 # (str) Supported orientation (one of landscape, portrait or all)
 orientation = landscape

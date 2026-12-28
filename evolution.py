@@ -38,7 +38,7 @@ class Evolution:
 		if self.frame_index < len(self.star_frames):
 			
 			star_frame = self.star_frames[int(self.frame_index)]
-			star_rect = star_frame.get_frect(center = (WINDOW_WIDTH / 2, WINDOW_HEIGHT / 2))
+			star_rect = star_frame.get_rect(center = (WINDOW_WIDTH / 2, WINDOW_HEIGHT / 2))
 			self.display_surface.blit(star_frame, star_rect)
 
 	@global_profiler.profile_func()
@@ -51,7 +51,7 @@ class Evolution:
 			self.display_surface.blit(self.tint_surf, (0,0))
 			
 			if self.tint_amount < 255:
-				monster_rect = self.start_monster_surf.get_frect(center = (WINDOW_WIDTH / 2, WINDOW_HEIGHT / 2))
+				monster_rect = self.start_monster_surf.get_rect(center = (WINDOW_WIDTH / 2, WINDOW_HEIGHT / 2))
 				
 				# start monster
 				self.display_surface.blit(self.start_monster_surf, monster_rect)
@@ -60,16 +60,16 @@ class Evolution:
 				self.start_monster_surf_white.set_alpha(self.tint_amount)
 				self.display_surface.blit(self.start_monster_surf_white, monster_rect)
 
-				text_rect = self.start_text_surf.get_frect(midtop = monster_rect.midbottom + vector(0,20))
+				text_rect = self.start_text_surf.get_rect(midtop = monster_rect.midbottom + vector(0,20))
 				pygame.draw.rect(self.display_surface, COLORS['white'], text_rect.inflate(20,20), 0, 5)
 				self.display_surface.blit(self.start_text_surf, text_rect)
 
 			else:
 				# end monster
-				monster_rect = self.end_monster_surf.get_frect(center = (WINDOW_WIDTH / 2, WINDOW_HEIGHT / 2))
+				monster_rect = self.end_monster_surf.get_rect(center = (WINDOW_WIDTH / 2, WINDOW_HEIGHT / 2))
 				self.display_surface.blit(self.end_monster_surf, monster_rect)
 				
-				text_rect = self.end_text_surf.get_frect(midtop = monster_rect.midbottom + vector(0,20))
+				text_rect = self.end_text_surf.get_rect(midtop = monster_rect.midbottom + vector(0,20))
 				pygame.draw.rect(self.display_surface, COLORS['white'], text_rect.inflate(20,20), 0, 5)
 				self.display_surface.blit(self.end_text_surf, text_rect)
 				self.display_stars(delta_time)

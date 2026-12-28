@@ -347,8 +347,8 @@ class Game:
 		# text
 		game_over_text = self.fonts['bold'].render('Game Over', False, COLORS['white'])
 		prompt_text = self.fonts['regular'].render('Press SPACE to close', False, COLORS['white'])
-		game_over_rect = game_over_text.get_frect(center = (WINDOW_WIDTH / 2, WINDOW_HEIGHT / 2 - 30))
-		prompt_rect = prompt_text.get_frect(center = (WINDOW_WIDTH / 2, WINDOW_HEIGHT / 2 + 30))
+		game_over_rect = game_over_text.get_rect(center = (WINDOW_WIDTH / 2, WINDOW_HEIGHT / 2 - 30))
+		prompt_rect = prompt_text.get_rect(center = (WINDOW_WIDTH / 2, WINDOW_HEIGHT / 2 + 30))
 
 		self.display_surface.blit(game_over_text, game_over_rect)
 		self.display_surface.blit(prompt_text, prompt_rect)

@@ -54,8 +54,8 @@ class DialogSprite(Sprite):
 		# background
 		background_surf = pygame.Surface((width, height), pygame.SRCALPHA).convert_alpha()
 		background_surf.fill((0,0,0,0))
-		pygame.draw.rect(background_surf, COLORS['pure white'], background_surf.get_frect(topleft = (0,0)),0, 4)
-		background_surf.blit(text_surf, text_surf.get_frect(center = (width / 2, height / 2)))
+		pygame.draw.rect(background_surf, COLORS['pure white'], background_surf.get_rect(topleft = (0,0)),0, 4)
+		background_surf.blit(text_surf, text_surf.get_rect(center = (width / 2, height / 2)))
 
 		super().__init__(character.rect.midtop + vector(0,-10), background_surf, groups, WORLD_LAYERS['top'])
 		self.rect.midbottom = character.rect.midtop + vector(0,-10)

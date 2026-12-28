@@ -8,6 +8,12 @@ from random import choice
 from itertools import chain
 from debug import global_profiler
 
+def _move_rect(rect, **kwargs):
+    for _k, _v in kwargs.items():
+        setattr(rect, _k, _v)
+    return rect
+
+
 
 class Battle:
 	# main
@@ -346,7 +352,7 @@ class Battle:
 				original_icon_surf = self.monster_frames['scaled_ui'][choice_data['icon']]
 				icon_surf = pygame.transform.grayscale(original_icon_surf)
 			
-			icon_rect = icon_surf.get_frect(center = self.current_monster.rect.midright + choice_data['pos'] * self.scale)
+			icon_rect = icon_surf.get_rect(center = self.current_monster.rect.midright + choice_data['pos'] * self.scale)
 			self.display_surface.blit(icon_surf, icon_rect)
 			self.ui_rects[index] = icon_rect
 
@@ -364,7 +370,7 @@ class Battle:
 		v_offset = 0 if self.indexes['attacks'] < visible_attacks else -(self.indexes['attacks'] - visible_attacks + 1) * item_height
 
 		# bg
-		bg_rect = pygame.FRect((0,0), (width,height)).move_to(midleft = self.current_monster.rect.midright + vector(20,0) * self.scale)
+		bg_rect = _move_rect(pygame.Rect((0,0), (width,height)), midleft = self.current_monster.rect.midright + vector(20,0) * self.scale)
 		pygame.draw.rect(self.display_surface, COLORS['white'], bg_rect, 0, 5)
 
 		for index, ability_name in enumerate(available_abilities):
@@ -384,8 +390,8 @@ class Battle:
 			text_surf = self.attack_surfs[(ability_name, is_selected)]
 			
 			# rect 
-			text_rect = text_surf.get_frect(center = bg_rect.midtop + vector(0, item_height / 2 + index * item_height + v_offset))
-			text_bg_rect = pygame.FRect((0,0), (width, item_height)).move_to(center = text_rect.center)
+			text_rect = text_surf.get_rect(center = bg_rect.midtop + vector(0, item_height / 2 + index * item_height + v_offset))
+			text_bg_rect = _move_rect(pygame.Rect((0,0), (width, item_height)), center = text_rect.center)
 
 			# clipping
 			if bg_rect.collidepoint(text_rect.center):
@@ -410,19 +416,19 @@ class Battle:
 		v_offset = 0 if self.indexes['switch'] < visible_monsters else -(self.indexes['switch'] - visible_monsters + 1) * item_height
 		
 		# background
-		bg_rect = pygame.FRect((0,0), (width, height)).move_to(midleft = self.current_monster.rect.midright + vector(20,0) * self.scale)
+		bg_rect = _move_rect(pygame.Rect((0,0), (width, height)), midleft = self.current_monster.rect.midright + vector(20,0) * self.scale)
 		pygame.draw.rect(self.display_surface, COLORS['white'], bg_rect, 0, 5)
 
 		# monsters 
 		for index, monster_object in enumerate(self.available_monsters.values()):
 			is_selected = index == self.indexes['switch']
-			item_bg_rect = pygame.FRect((0,0), (width, item_height)).move_to(midleft = (bg_rect.left, bg_rect.top + item_height / 2 + index * item_height + v_offset))
+			item_bg_rect = _move_rect(pygame.Rect((0,0), (width, item_height)), midleft = (bg_rect.left, bg_rect.top + item_height / 2 + index * item_height + v_offset))
 
 			# text
 			icon_surf = self.monster_frames['scaled_icons'][monster_object.name]
-			icon_rect = icon_surf.get_frect(midleft = bg_rect.topleft + vector(10, item_height / 2 + index * item_height + v_offset))
+			icon_rect = icon_surf.get_rect(midleft = bg_rect.topleft + vector(10, item_height / 2 + index * item_height + v_offset))
 			text_surf = self.fonts['regular'].render(f'{monster_object.name} ({monster_object.level})', False, COLORS['red'] if is_selected else COLORS['black'])
-			text_rect = text_surf.get_frect(topleft = (icon_rect.right + 10, icon_rect.top))
+			text_rect = text_surf.get_rect(topleft = (icon_rect.right + 10, icon_rect.top))
 
 			# selection bg
 			if is_selected:
@@ -437,8 +443,8 @@ class Battle:
 			if bg_rect.collidepoint(item_bg_rect.center):
 				for item_surf, item_rect in ((icon_surf, icon_rect), (text_surf, text_rect)):
 					self.display_surface.blit(item_surf, item_rect)
-				health_rect = pygame.FRect((text_rect.bottomleft + vector(0,4)), (100 * self.scale, 4 * self.scale))
-				energy_rect = pygame.FRect((health_rect.bottomleft + vector(0,2)), (80 * self.scale, 4 * self.scale))
+				health_rect = pygame.Rect((text_rect.bottomleft + vector(0,4)), (100 * self.scale, 4 * self.scale))
+				energy_rect = pygame.Rect((health_rect.bottomleft + vector(0,2)), (80 * self.scale, 4 * self.scale))
 				draw_bar(self.display_surface, health_rect, monster_object.health, monster_object.get_stat('max_health'), COLORS['red'], COLORS['black'])
 				draw_bar(self.display_surface, energy_rect, monster_object.energy, monster_object.get_stat('max_energy'), COLORS['blue'], COLORS['black'])
 				self.ui_rects[index] = item_bg_rect

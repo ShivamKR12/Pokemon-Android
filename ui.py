@@ -12,7 +12,7 @@ class Button(pygame.sprite.Sprite):
         self.pressed_image = surf.copy()
         self.pressed_image.set_alpha(255)
         self.key = key
-        self.rect = self.image.get_frect(center = pos)
+        self.rect = self.image.get_rect(center = pos)
         self.pressed = False
 
 class JoyPad:
@@ -59,13 +59,13 @@ class JoyPad:
                 
                 surf = pygame.Surface((width, height), pygame.SRCALPHA).convert_alpha()
                 pygame.draw.rect(surf, (*pygame.Color(COLORS['dark'])[:3], 128), (0, 0, width, height), 0, 20) # Draw with 128 alpha
-                text_rect = text_surf.get_frect(center = (width / 2, height / 2))
+                text_rect = text_surf.get_rect(center = (width / 2, height / 2))
             
             else: 
                 # circular buttons
                 surf = pygame.Surface((200, 200), pygame.SRCALPHA).convert_alpha()
                 pygame.draw.circle(surf, (*pygame.Color(COLORS['dark'])[:3], 128), (100, 100), 100) # Draw with 128 alpha
-                text_rect = text_surf.get_frect(center = (100, 100))
+                text_rect = text_surf.get_rect(center = (100, 100))
             
             surf.blit(text_surf, text_rect)
             button_surf = surf
