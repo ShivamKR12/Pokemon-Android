@@ -19,6 +19,7 @@ from ui import JoyPad
 from support import *
 from debug import debug, global_profiler
 from monster import Monster
+from android_lifecycle import LifecycleManager, is_back_event, is_edge_touch
 
 
 BASE_DIR = dirname(abspath(__file__))
@@ -30,6 +31,11 @@ class Game:
 		pygame.init()
 		self.display_surface = pygame.display.set_mode((WINDOW_WIDTH, WINDOW_HEIGHT), pygame.SCALED | pygame.FULLSCREEN)
 		self.clock = pygame.time.Clock()
+		self.lifecycle = LifecycleManager(
+			has_audio=True,
+			on_pause=lambda: global_profiler.save_report(directory = BASE_DIR),
+			on_volume_scale=self._apply_audio_duck,
+		)
 
 		# timers
 		self.dialog_cooldown = Timer(500)
@@ -413,9 +419,23 @@ class Game:
 			
 			self.tint_mode = 'tint'
 
+	def _apply_audio_duck(self, scale):
+		if hasattr(self, 'audio'):
+			for snd in self.audio.values():
+				try:
+					snd.set_volume(scale)
+				except Exception:
+					pass
+
 	@global_profiler.profile_func()
 	def run(self):
 		while True:
+			res = self.lifecycle.wait_if_paused(self.display_surface, self.clock)
+			if res == 'quit':
+				self.lifecycle.shutdown()
+				global_profiler.save_report(directory = BASE_DIR)
+				pygame.quit()
+				exit()
 			delta_time = min(0.05, self.clock.tick(60) / 1000)
 			global_profiler.start_frame()
 			self.display_surface.fill('black')
@@ -427,8 +447,11 @@ class Game:
 
 			# event loop 
 			for event in pygame.event.get():
+				if self.lifecycle.handle_event(event):
+					continue
 				if event.type == pygame.QUIT:
-					global_profiler.save_report()
+					self.lifecycle.shutdown()
+					global_profiler.save_report(directory = BASE_DIR)
 					pygame.quit()
 					exit()
 				if event.type in (pygame.FINGERDOWN, pygame.FINGERMOTION, pygame.FINGERUP):
