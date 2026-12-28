@@ -1,7 +1,8 @@
-from settings import * 
+from settings import *
 from support import draw_bar
 from game_data import MONSTER_DATA, ATTACK_DATA
 from debug import global_profiler
+
 
 def _move_rect(rect, **kwargs):
     for _k, _v in kwargs.items():
@@ -9,260 +10,360 @@ def _move_rect(rect, **kwargs):
     return rect
 
 
-
 class MonsterIndex:
-	@global_profiler.profile_func()
-	def __init__(self, monsters, fonts, monster_frames):
-		self.display_surface = pygame.display.get_surface()
-		self.fonts = fonts
-		self.monsters = monsters
-		self.frame_index = 0
+    @global_profiler.profile_func()
+    def __init__(self, monsters, fonts, monster_frames):
+        self.display_surface = pygame.display.get_surface()
+        self.fonts = fonts
+        self.monsters = monsters
+        self.frame_index = 0
 
-		# frames 
-		self.icon_frames = monster_frames['icons']
-		self.monster_frames = monster_frames['monsters']
-		self.ui_frames = monster_frames['ui']
+        self.icon_frames = monster_frames['icons']
+        self.monster_frames = monster_frames['monsters']
+        self.ui_frames = monster_frames['ui']
 
-		# tint surf 
-		self.tint_surf = pygame.Surface((WINDOW_WIDTH, WINDOW_HEIGHT)).convert()
-		self.tint_surf.set_alpha(200)
+        self.tint_surf = pygame.Surface((WINDOW_WIDTH, WINDOW_HEIGHT)).convert()
+        self.tint_surf.set_alpha(205)
 
-		# dimensions 
-		self.main_rect = _move_rect(pygame.Rect(0,0,WINDOW_WIDTH * 0.6,WINDOW_HEIGHT * 0.8), center = (WINDOW_WIDTH / 2, WINDOW_HEIGHT / 2))
+        # Slightly wider panel for comfortable mobile reading & touch dragging
+        self.main_rect = _move_rect(
+            pygame.Rect(0, 0, WINDOW_WIDTH * 0.78, WINDOW_HEIGHT * 0.80),
+            center=(WINDOW_WIDTH / 2, WINDOW_HEIGHT / 2 + 12)
+        )
 
-		# list 
-		self.visible_items = 6
-		self.list_width = self.main_rect.width * 0.3
-		self.item_height = self.main_rect.height / self.visible_items
-		self.index = 0
-		self.selected_index = None
-		
-		# abilities
-		self.ability_surfs = []
-		self.current_monster_id = -1
+        # List scrolling state (touch drag + tap to select/swap!)
+        self.visible_items = 6
+        self.list_width = int(self.main_rect.width * 0.34)
+        self.item_height = self.main_rect.height / self.visible_items
+        self.index = 0
+        self.selected_index = None
+        self.scroll_y = 0.0
+        self.drag_finger_id = None
+        self.drag_start_y = 0.0
+        self.drag_last_y = 0.0
+        self.drag_moved = False
 
-		# shadow surf
-		self.shadow_surf = pygame.Surface((4, self.main_rect.height))
-		self.shadow_surf.set_alpha(100)
+        # Top-right close button inside the Dex panel
+        close_sz = 36
+        self.close_rect = pygame.Rect(
+            self.main_rect.right - close_sz - 10,
+            self.main_rect.top + 10,
+            close_sz, close_sz
+        )
+        self.close_font = pygame.font.Font(None, 30)
+        self.hint_font = pygame.font.Font(None, 20)
 
-		# max values 
-		self.max_stats = {}
-		for data in MONSTER_DATA.values():
-			for stat, value in data['stats'].items():
-				if stat != 'element':
-					if stat not in self.max_stats:
-						self.max_stats[stat] = value
-					else:
-						self.max_stats[stat] = value if value > self.max_stats[stat] else self.max_stats[stat]
-		self.max_stats['health'] = self.max_stats.pop('max_health')
-		self.max_stats['energy'] = self.max_stats.pop('max_energy')
+        self.ability_surfs = []
+        self.current_monster_id = -1
 
-		# pre-render static text
-		self.stats_text_surf = self.fonts['regular'].render('Stats', False, COLORS['white'])
-		self.ability_text_surf = self.fonts['regular'].render('Ability', False, COLORS['white'])
+        self.shadow_surf = pygame.Surface((4, self.main_rect.height))
+        self.shadow_surf.set_alpha(100)
 
-	@global_profiler.profile_func()
-	def input(self, just_pressed):
-		if not self.monsters:
-			return
+        self.max_stats = {}
+        for data in MONSTER_DATA.values():
+            for stat, value in data['stats'].items():
+                if stat != 'element':
+                    if stat not in self.max_stats:
+                        self.max_stats[stat] = value
+                    else:
+                        self.max_stats[stat] = max(self.max_stats[stat], value)
+        self.max_stats['health'] = self.max_stats.pop('max_health')
+        self.max_stats['energy'] = self.max_stats.pop('max_energy')
 
-		# navigation
-		if just_pressed['up']:
-			self.index -= 1
-		if just_pressed['down']:
-			self.index += 1
-		if just_pressed['A']:
-			if self.selected_index != None:
-				selected_monster = self.monsters[self.selected_index]
-				
-				# swap monsters
-				current_monster  = self.monsters[self.index]
-				self.monsters[self.index] = selected_monster
-				self.monsters[self.selected_index] = current_monster
-				self.selected_index = None
-			
-			else:
-				self.selected_index = self.index
+        self.stats_text_surf = self.fonts['regular'].render('Stats', False, COLORS['white'])
+        self.ability_text_surf = self.fonts['regular'].render('Ability', False, COLORS['white'])
 
-		# clamp index
-		self.index = self.index % len(self.monsters)
+    def _list_rect(self):
+        return pygame.Rect(self.main_rect.left, self.main_rect.top, self.list_width, self.main_rect.height)
 
-	@global_profiler.profile_func()
-	def display_list(self):
-		# background
-		bg_rect = pygame.Rect(self.main_rect.topleft,(self.list_width, self.main_rect.height))
-		pygame.draw.rect(self.display_surface, COLORS['gray'], bg_rect,0,0,12,0,12,0)
+    def _max_scroll(self):
+        total_h = len(self.monsters) * self.item_height
+        return max(0.0, total_h - self.main_rect.height)
 
-		v_offset = 0 if self.index < self.visible_items else -(self.index - self.visible_items + 1) * self.item_height
-		for index, monster in self.monsters.items():
-			
-			# colors 
-			bg_color = COLORS['gray'] if self.index != index else COLORS['light']
-			text_color = COLORS['white'] if self.selected_index != index else COLORS['gold']
+    def _clamp_scroll(self):
+        self.scroll_y = max(0.0, min(self._max_scroll(), self.scroll_y))
 
-			top = self.main_rect.top + index * self.item_height + v_offset
-			item_rect = pygame.Rect(self.main_rect.left,top,self.list_width,self.item_height)
-			
-			text_surf = self.fonts['regular'].render(monster.name, False, text_color)
-			text_rect = text_surf.get_rect(midleft = item_rect.midleft + vector(90, 0))
+    def _ensure_index_visible(self):
+        top = self.index * self.item_height
+        bottom = top + self.item_height
+        if top < self.scroll_y:
+            self.scroll_y = top
+        elif bottom > self.scroll_y + self.main_rect.height:
+            self.scroll_y = bottom - self.main_rect.height
+        self._clamp_scroll()
 
-			icon_surf = self.icon_frames[monster.name]
-			icon_rect = icon_surf.get_rect(center = item_rect.midleft + vector(45,0))
+    def _toggle_or_swap(self, target_idx):
+        if target_idx not in self.monsters:
+            return
+        if self.selected_index is not None:
+            if self.selected_index != target_idx:
+                selected_monster = self.monsters[self.selected_index]
+                current_monster = self.monsters[target_idx]
+                self.monsters[target_idx] = selected_monster
+                self.monsters[self.selected_index] = current_monster
+                self.current_monster_id = -1
+            self.selected_index = None
+        else:
+            self.selected_index = target_idx
+        self.index = target_idx
 
-			# clipping
-			if item_rect.colliderect(self.main_rect):
-				
-				# check corners
-				if item_rect.collidepoint(self.main_rect.topleft):
-					pygame.draw.rect(self.display_surface, bg_color, item_rect,0,0,12)
-				
-				elif item_rect.collidepoint(self.main_rect.bottomleft + vector(1,-1)):
-					pygame.draw.rect(self.display_surface, bg_color, item_rect,0,0,0,0,12,0)
-				
-				else:
-					pygame.draw.rect(self.display_surface, bg_color, item_rect)
-				
-				self.display_surface.blit(text_surf, text_rect)
-				self.display_surface.blit(icon_surf, icon_rect)
+    def handle_touch(self, event):
+        """
+        Mobile-friendly click-and-drag scrolling on the monster list + tap to
+        select/swap + X button to close. Returns 'close' if dismissed.
+        """
+        px = event.x * WINDOW_WIDTH
+        py = event.y * WINDOW_HEIGHT
+        fid = getattr(event, 'finger_id', 0)
+        list_rect = self._list_rect()
 
-		# lines 
-		for i in range(1, min(self.visible_items, len(self.monsters))):
-			y = self.main_rect.top + self.item_height * i
-			left = self.main_rect.left
-			right = self.main_rect.left + self.list_width
-			pygame.draw.line(self.display_surface, COLORS['light-gray'], (left, y), (right, y))
+        if event.type == pygame.FINGERDOWN:
+            # Top-right X button closes immediately
+            if self.close_rect.inflate(18, 18).collidepoint(px, py):
+                self.selected_index = None
+                self.drag_finger_id = None
+                return 'close'
+            # Tap outside the Dex panel also closes it
+            if not self.main_rect.inflate(10, 10).collidepoint(px, py):
+                self.selected_index = None
+                self.drag_finger_id = None
+                return 'close'
+            # Begin drag/tap inside monster list
+            if list_rect.collidepoint(px, py) and self.drag_finger_id is None:
+                self.drag_finger_id = fid
+                self.drag_start_y = py
+                self.drag_last_y = py
+                self.drag_moved = False
+                return 'consumed'
 
-		# shadow
-		self.display_surface.blit(self.shadow_surf,(self.main_rect.left + self.list_width - 4,self.main_rect.top))
-	
-	@global_profiler.profile_func()
-	def display_main(self, dt):
-		# data 
-		monster = self.monsters[self.index]
-		
-		# check for monster change to update ability surfaces
-		if self.index != self.current_monster_id:
-			self.ability_surfs.clear()
-			# create new surfaces
-			for ability in monster.get_abilities():
-				element = ATTACK_DATA[ability]['element']
-				text_surf = self.fonts['regular'].render(ability, False, COLORS['black'])
-				bg_surf = pygame.Surface(vector(text_surf.get_size()) + vector(10,10), pygame.SRCALPHA)
-				pygame.draw.rect(bg_surf, COLORS[element], bg_surf.get_rect(), 0, 4)
-				bg_surf.blit(text_surf, (5,5))
-				self.ability_surfs.append(bg_surf)
-			self.current_monster_id = self.index
+        elif event.type == pygame.FINGERMOTION:
+            if fid == self.drag_finger_id:
+                dy = py - self.drag_last_y
+                self.drag_last_y = py
+                if abs(py - self.drag_start_y) > 10:
+                    self.drag_moved = True
+                if self.drag_moved:
+                    self.scroll_y -= dy
+                    self._clamp_scroll()
+                return 'consumed'
 
-		# main bg
-		main_panel_rect = pygame.Rect(self.main_rect.left + self.list_width,self.main_rect.top, self.main_rect.width - self.list_width, self.main_rect.height)
-		pygame.draw.rect(self.display_surface, COLORS['dark'], main_panel_rect, 0, 12,0, 12,0)
+        elif event.type == pygame.FINGERUP:
+            if fid == self.drag_finger_id:
+                was_drag = self.drag_moved
+                self.drag_finger_id = None
+                self.drag_moved = False
+                if not was_drag and list_rect.collidepoint(px, py):
+                    local_y = py - self.main_rect.top + self.scroll_y
+                    tapped = int(local_y // self.item_height)
+                    if 0 <= tapped < len(self.monsters):
+                        if tapped == self.index:
+                            self._toggle_or_swap(tapped)
+                        else:
+                            if self.selected_index is not None:
+                                self._toggle_or_swap(tapped)
+                            else:
+                                self.index = tapped
+                return 'consumed'
 
-		# monster display
-		monster_display_rect = pygame.Rect(main_panel_rect.topleft, (main_panel_rect.width, main_panel_rect.height * 0.4))
-		pygame.draw.rect(self.display_surface, COLORS[monster.element], monster_display_rect, 0,0,0,12)
+        return None
 
-		# monster animation 
-		self.frame_index += ANIMATION_SPEED * dt
-		monster_surf = self.monster_frames[monster.name]['idle'][int(self.frame_index) % len(self.monster_frames[monster.name]['idle'])]
-		monster_rect = monster_surf.get_rect(center = monster_display_rect.center)
-		self.display_surface.blit(monster_surf, monster_rect)
+    @global_profiler.profile_func()
+    def input(self, just_pressed):
+        """Returns 'close' when B is pressed to dismiss the Dex."""
+        if not self.monsters:
+            return 'close' if just_pressed.get('B') else None
 
-		# name 
-		name_surf = self.fonts['bold'].render(monster.name, False, COLORS['white'])
-		name_rect = name_surf.get_rect(topleft = monster_display_rect.topleft + vector(10,10))
-		self.display_surface.blit(name_surf, name_rect)
+        if just_pressed.get('B'):
+            if self.selected_index is not None:
+                self.selected_index = None
+                return None
+            return 'close'
 
-		# level
-		level_surf = self.fonts['regular'].render(f'Lvl: {monster.level}', False, COLORS['white'])
-		level_rect = level_surf.get_rect(bottomleft = monster_display_rect.bottomleft + vector(10,-16))
-		self.display_surface.blit(level_surf, level_rect)
-		
-		# xp
-		draw_bar(
-			surface = self.display_surface, 
-			rect = pygame.Rect(level_rect.bottomleft, (100,4)), 
-			value = monster.xp, 
-			max_value = monster.level_up, 
-			color = COLORS['white'], 
-			bg_color = COLORS['dark']
-		)
+        moved = False
+        if just_pressed.get('up'):
+            self.index = (self.index - 1) % len(self.monsters)
+            moved = True
+        if just_pressed.get('down'):
+            self.index = (self.index + 1) % len(self.monsters)
+            moved = True
+        if moved:
+            self._ensure_index_visible()
 
-		# element
-		element_surf = self.fonts['regular'].render(monster.element, False, COLORS['white'])
-		element_rect = element_surf.get_rect(bottomright = monster_display_rect.bottomright + vector(-10,-10))
-		self.display_surface.blit(element_surf, element_rect)
+        if just_pressed.get('A'):
+            self._toggle_or_swap(self.index)
 
-		# health and energy
-		ui_bar_data = {
-			'width': main_panel_rect.width * 0.45,
-			'height': 30,
-			'top': monster_display_rect.bottom + main_panel_rect.width * 0.03,
-			'left_side': main_panel_rect.left + main_panel_rect.width / 4,
-			'right_side': main_panel_rect.left + main_panel_rect.width * 3/4
-		}
+        return None
 
-		# health
-		healthbar_rect = _move_rect(pygame.Rect((0,0), (ui_bar_data['width'],ui_bar_data['height'])), midtop = (ui_bar_data['left_side'], ui_bar_data['top']))
-		draw_bar(self.display_surface, healthbar_rect, monster.health, monster.get_stat('max_health'), COLORS['red'], COLORS['black'], 2)
-		hp_text = self.fonts['regular'].render(f"HP: {int(monster.health)}/{int(monster.get_stat('max_health'))}", False, COLORS['white'])
-		hp_rect = hp_text.get_rect(midleft = healthbar_rect.midleft + vector(10,0))
-		self.display_surface.blit(hp_text, hp_rect)
+    @global_profiler.profile_func()
+    def display_list(self):
+        list_rect = self._list_rect()
+        pygame.draw.rect(self.display_surface, COLORS['gray'], list_rect, 0, 0, 12, 0, 12, 0)
 
-		# energy
-		energybar_rect = _move_rect(pygame.Rect((0,0), (ui_bar_data['width'],ui_bar_data['height'])), midtop = (ui_bar_data['right_side'], ui_bar_data['top']))
-		draw_bar(self.display_surface, energybar_rect, monster.energy, monster.get_stat('max_energy'), COLORS['blue'], COLORS['black'], 2)
-		ep_text = self.fonts['regular'].render(f"EP: {int(monster.energy)}/{int(monster.get_stat('max_energy'))}", False, COLORS['white'])
-		ep_rect = ep_text.get_rect(midleft = energybar_rect.midleft + vector(10,0))
-		self.display_surface.blit(ep_text, ep_rect)
+        prev_clip = self.display_surface.get_clip()
+        self.display_surface.set_clip(list_rect)
 
-		# info 
-		info_panel_sides = {'left': healthbar_rect.left, 'right': energybar_rect.left}
-		info_height = main_panel_rect.bottom - healthbar_rect.bottom
+        for index, monster in self.monsters.items():
+            bg_color = COLORS['gray'] if self.index != index else COLORS['light']
+            text_color = COLORS['white'] if self.selected_index != index else COLORS['gold']
 
-		# stats 
-		stats_rect = pygame.Rect(info_panel_sides['left'], healthbar_rect.bottom, healthbar_rect.width, info_height).inflate(0,-60).move(0,15)
-		stats_text_rect = self.stats_text_surf.get_rect(bottomleft = stats_rect.topleft)
-		self.display_surface.blit(self.stats_text_surf, stats_text_rect)
+            top = self.main_rect.top + index * self.item_height - self.scroll_y
+            item_rect = pygame.Rect(self.main_rect.left, top, self.list_width, self.item_height)
 
-		monster_stats = monster.get_stats()
-		stat_height = stats_rect.height / len(monster_stats)
+            if item_rect.bottom < self.main_rect.top or item_rect.top > self.main_rect.bottom:
+                continue
 
-		for index, (stat, value) in enumerate(monster_stats.items()):
-			single_stat_rect = pygame.Rect(stats_rect.left,stats_rect.top + index * stat_height,stats_rect.width,stat_height)
+            pygame.draw.rect(self.display_surface, bg_color, item_rect)
 
-			# icon 
-			icon_surf = self.ui_frames[stat]
-			icon_rect = icon_surf.get_rect(midleft = single_stat_rect.midleft + vector(5,0))
-			self.display_surface.blit(icon_surf, icon_rect)
+            icon_surf = self.icon_frames[monster.name]
+            icon_rect = icon_surf.get_rect(center=(item_rect.left + 38, item_rect.centery))
+            self.display_surface.blit(icon_surf, icon_rect)
 
-			# text 
-			text_surf = self.fonts['regular'].render(stat, False, COLORS['white'])
-			text_rect = text_surf.get_rect(topleft = icon_rect.topleft + vector(30,-10))
-			self.display_surface.blit(text_surf, text_rect)
+            text_surf = self.fonts['regular'].render(monster.name, False, text_color)
+            text_rect = text_surf.get_rect(midleft=(item_rect.left + 76, item_rect.centery))
+            self.display_surface.blit(text_surf, text_rect)
 
-			# bar 
-			bar_rect = pygame.Rect((text_rect.left, text_rect.bottom + 2), (single_stat_rect.width  - (text_rect.left - single_stat_rect.left),4))
-			draw_bar(self.display_surface, bar_rect, value, self.max_stats[stat] * monster.level, COLORS['white'], COLORS['black'])
+            pygame.draw.line(
+                self.display_surface, COLORS['light-gray'],
+                (item_rect.left, item_rect.bottom), (item_rect.right, item_rect.bottom)
+            )
 
+        self.display_surface.set_clip(prev_clip)
 
-		# abilities 
-		ability_rect = _move_rect(stats_rect.copy(), left = info_panel_sides['right'])
-		ability_text_rect = self.ability_text_surf.get_rect(bottomleft = ability_rect.topleft)
-		self.display_surface.blit(self.ability_text_surf, ability_text_rect)
+        # Scrollbar indicator when list overflows
+        max_sc = self._max_scroll()
+        if max_sc > 0:
+            track_h = self.main_rect.height - 16
+            thumb_h = max(32, int(track_h * (self.main_rect.height / (self.main_rect.height + max_sc))))
+            thumb_y = self.main_rect.top + 8 + int((track_h - thumb_h) * (self.scroll_y / max_sc))
+            pygame.draw.rect(
+                self.display_surface, (235, 235, 235),
+                (list_rect.right - 8, thumb_y, 5, thumb_h), 0, 3
+            )
 
-		for index, surf in enumerate(self.ability_surfs):
-			x = ability_rect.left + index % 2 * ability_rect.width / 2
-			y = 20 + ability_rect.top + int(index / 2) * (surf.get_height() + 10)
-			ability_icon_rect = surf.get_rect(topleft = (x,y))
-			self.display_surface.blit(surf, ability_icon_rect)
+        self.display_surface.blit(self.shadow_surf, (self.main_rect.left + self.list_width - 4, self.main_rect.top))
 
-	@global_profiler.profile_func()
-	def update(self, dt, just_pressed):
-		if not self.monsters:
-			return
+    @global_profiler.profile_func()
+    def display_main(self, dt):
+        monster = self.monsters[self.index]
 
-		# update and draw
-		self.input(just_pressed)
-		self.display_surface.blit(self.tint_surf, (0,0))
-		self.display_list() 
-		self.display_main(dt)
+        if self.index != self.current_monster_id:
+            self.ability_surfs.clear()
+            for ability in monster.get_abilities():
+                element = ATTACK_DATA[ability]['element']
+                text_surf = self.fonts['regular'].render(ability, False, COLORS['black'])
+                bg_surf = pygame.Surface(vector(text_surf.get_size()) + vector(10, 10), pygame.SRCALPHA, 32)
+                pygame.draw.rect(bg_surf, COLORS[element], bg_surf.get_rect(), 0, 4)
+                bg_surf.blit(text_surf, (5, 5))
+                self.ability_surfs.append(bg_surf)
+            self.current_monster_id = self.index
+
+        main_panel_rect = pygame.Rect(
+            self.main_rect.left + self.list_width,
+            self.main_rect.top,
+            self.main_rect.width - self.list_width,
+            self.main_rect.height
+        )
+        pygame.draw.rect(self.display_surface, COLORS['dark'], main_panel_rect, 0, 12, 0, 12, 0)
+
+        monster_display_rect = pygame.Rect(
+            main_panel_rect.topleft, (main_panel_rect.width, main_panel_rect.height * 0.40)
+        )
+        pygame.draw.rect(self.display_surface, COLORS[monster.element], monster_display_rect, 0, 0, 0, 12)
+
+        self.frame_index += ANIMATION_SPEED * dt
+        frames = self.monster_frames[monster.name]['idle']
+        monster_surf = frames[int(self.frame_index) % len(frames)]
+        monster_rect = monster_surf.get_rect(center=monster_display_rect.center)
+        self.display_surface.blit(monster_surf, monster_rect)
+
+        name_surf = self.fonts['bold'].render(monster.name, False, COLORS['white'])
+        self.display_surface.blit(name_surf, monster_display_rect.topleft + vector(12, 10))
+
+        level_surf = self.fonts['regular'].render(f'Lvl: {monster.level}', False, COLORS['white'])
+        level_rect = level_surf.get_rect(bottomleft=monster_display_rect.bottomleft + vector(12, -16))
+        self.display_surface.blit(level_surf, level_rect)
+
+        draw_bar(
+            surface=self.display_surface,
+            rect=pygame.Rect(level_rect.bottomleft, (100, 4)),
+            value=monster.xp,
+            max_value=monster.level_up,
+            color=COLORS['white'],
+            bg_color=COLORS['dark']
+        )
+
+        element_surf = self.fonts['regular'].render(monster.element, False, COLORS['white'])
+        element_rect = element_surf.get_rect(bottomright=monster_display_rect.bottomright + vector(-12, -10))
+        self.display_surface.blit(element_surf, element_rect)
+
+        ui_bar_data = {
+            'width': main_panel_rect.width * 0.45,
+            'height': 28,
+            'top': monster_display_rect.bottom + main_panel_rect.width * 0.025,
+            'left_side': main_panel_rect.left + main_panel_rect.width / 4,
+            'right_side': main_panel_rect.left + main_panel_rect.width * 3 / 4
+        }
+
+        healthbar_rect = _move_rect(
+            pygame.Rect((0, 0), (ui_bar_data['width'], ui_bar_data['height'])),
+            midtop=(ui_bar_data['left_side'], ui_bar_data['top'])
+        )
+        draw_bar(self.display_surface, healthbar_rect, monster.health, monster.get_stat('max_health'), COLORS['red'], COLORS['black'], 2)
+        hp_text = self.fonts['regular'].render(f"HP: {int(monster.health)}/{int(monster.get_stat('max_health'))}", False, COLORS['white'])
+        self.display_surface.blit(hp_text, hp_text.get_rect(midleft=healthbar_rect.midleft + vector(10, 0)))
+
+        energybar_rect = _move_rect(
+            pygame.Rect((0, 0), (ui_bar_data['width'], ui_bar_data['height'])),
+            midtop=(ui_bar_data['right_side'], ui_bar_data['top'])
+        )
+        draw_bar(self.display_surface, energybar_rect, monster.energy, monster.get_stat('max_energy'), COLORS['blue'], COLORS['black'], 2)
+        ep_text = self.fonts['regular'].render(f"EP: {int(monster.energy)}/{int(monster.get_stat('max_energy'))}", False, COLORS['white'])
+        self.display_surface.blit(ep_text, ep_text.get_rect(midleft=energybar_rect.midleft + vector(10, 0)))
+
+        info_panel_sides = {'left': healthbar_rect.left, 'right': energybar_rect.left}
+        info_height = main_panel_rect.bottom - healthbar_rect.bottom
+
+        stats_rect = pygame.Rect(info_panel_sides['left'], healthbar_rect.bottom, healthbar_rect.width, info_height).inflate(0, -48).move(0, 12)
+        self.display_surface.blit(self.stats_text_surf, self.stats_text_surf.get_rect(bottomleft=stats_rect.topleft))
+
+        monster_stats = monster.get_stats()
+        stat_height = stats_rect.height / len(monster_stats)
+        for idx, (stat, value) in enumerate(monster_stats.items()):
+            single_stat_rect = pygame.Rect(stats_rect.left, stats_rect.top + idx * stat_height, stats_rect.width, stat_height)
+            icon_surf = self.ui_frames[stat]
+            icon_rect = icon_surf.get_rect(midleft=single_stat_rect.midleft + vector(4, 0))
+            self.display_surface.blit(icon_surf, icon_rect)
+            text_surf = self.fonts['regular'].render(stat, False, COLORS['white'])
+            text_rect = text_surf.get_rect(topleft=icon_rect.topleft + vector(28, -9))
+            self.display_surface.blit(text_surf, text_rect)
+            bar_rect = pygame.Rect((text_rect.left, text_rect.bottom + 2), (single_stat_rect.width - (text_rect.left - single_stat_rect.left), 4))
+            draw_bar(self.display_surface, bar_rect, value, self.max_stats[stat] * monster.level, COLORS['white'], COLORS['black'])
+
+        ability_rect = _move_rect(stats_rect.copy(), left=info_panel_sides['right'])
+        self.display_surface.blit(self.ability_text_surf, self.ability_text_surf.get_rect(bottomleft=ability_rect.topleft))
+        for idx, surf in enumerate(self.ability_surfs):
+            x = ability_rect.left + (idx % 2) * (ability_rect.width / 2)
+            y = 18 + ability_rect.top + int(idx / 2) * (surf.get_height() + 10)
+            self.display_surface.blit(surf, (x, y))
+
+        # Subtle mobile hint at bottom right
+        hint = "Drag list to scroll • Tap to swap" if self.selected_index is None else "Tap another to swap • B cancel"
+        h_surf = self.hint_font.render(hint, True, (190, 200, 195))
+        self.display_surface.blit(h_surf, h_surf.get_rect(bottomright=(main_panel_rect.right - 12, main_panel_rect.bottom - 8)))
+
+        # Crisp top-right Close (X) button
+        pygame.draw.circle(self.display_surface, (30, 34, 34), self.close_rect.center, self.close_rect.width // 2)
+        pygame.draw.circle(self.display_surface, (240, 210, 120), self.close_rect.center, self.close_rect.width // 2, 2)
+        x_surf = self.close_font.render('X', True, COLORS['white'])
+        self.display_surface.blit(x_surf, x_surf.get_rect(center=self.close_rect.center))
+
+    @global_profiler.profile_func()
+    def update(self, dt, just_pressed):
+        """Updates input and renders the Dex. Returns 'close' if dismissed."""
+        if not self.monsters:
+            return 'close'
+        res = self.input(just_pressed)
+        self.display_surface.blit(self.tint_surf, (0, 0))
+        self.display_list()
+        self.display_main(dt)
+        return res

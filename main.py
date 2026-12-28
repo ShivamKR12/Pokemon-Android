@@ -20,6 +20,8 @@ from support import *
 from debug import debug, global_profiler
 from monster import Monster
 from android_lifecycle import LifecycleManager, is_back_event, is_edge_touch
+import json
+import os
 
 
 BASE_DIR = dirname(abspath(__file__))
@@ -83,19 +85,61 @@ class Game:
 		}
 		self.just_pressed = self.input_state.copy()
 
+		# persistent settings (debug OFF by default, floating left joystick + right A/B by default!)
+		self.settings_path = join(os.path.expanduser("~"), ".pokemon_rpg_settings.json")
+		self.game_settings = self._load_settings()
+
 		# initial setup
 		self.import_assets()
 		self.setup(self.tmx_maps['world'], 'house')
-		self.audio['overworld'].play(-1)
+		if self.game_settings['audio_enabled']:
+			self.audio['overworld'].play(-1)
 
-		# overlays 
+		# overlays & top-level screen state ('MENU', 'SETTINGS', 'PLAYING', 'PAUSED')
+		self.screen_state = 'MENU'
+		self._settings_return_state = 'MENU'
 		self.dialog_tree = None
 		self.monster_index = MonsterIndex(self.player_monsters, self.fonts, self.monster_frames)
 		self.index_open = False
 		self.battle = None
 		self.evolution = None
 		self.game_over = False
-		self.joypad = JoyPad(self.fonts['big'])
+		self.joypad = JoyPad(self.fonts['big'], control_mode=self.game_settings['control_mode'])
+		self._menu_anim = 0.0
+		self._menu_buttons = {}
+		self._apply_audio_setting()
+
+	def _load_settings(self):
+		defaults = {'control_mode': 'joystick', 'debug': False, 'audio_enabled': True}
+		try:
+			if os.path.exists(self.settings_path):
+				with open(self.settings_path, 'r', encoding='utf-8') as f:
+					loaded = json.load(f)
+					for k in defaults:
+						if k in loaded:
+							defaults[k] = loaded[k]
+		except Exception:
+			pass
+		return defaults
+
+	def _save_settings(self):
+		try:
+			with open(self.settings_path, 'w', encoding='utf-8') as f:
+				json.dump(self.game_settings, f)
+		except Exception:
+			pass
+
+	def _apply_audio_setting(self):
+		if not hasattr(self, 'audio'):
+			return
+		base = 1.0 if self.game_settings.get('audio_enabled', True) else 0.0
+		duck = self.lifecycle.volume_scale if hasattr(self, 'lifecycle') else 1.0
+		vol = max(0.0, min(1.0, base * duck))
+		for snd in self.audio.values():
+			try:
+				snd.set_volume(vol)
+			except Exception:
+				pass
 
 	@global_profiler.profile_func()
 	def import_assets(self):
@@ -223,20 +267,105 @@ class Game:
 					notice_sound = self.audio['notice'])
 
 	def input(self):
-		# overworld input
-		if not self.dialog_tree and not self.battle and not self.dialog_cooldown.active:
+		# overworld input (blocked while Dex, Dialog, Battle, or Evolution is open)
+		if not self.dialog_tree and not self.battle and not self.index_open and not self.evolution and not self.dialog_cooldown.active:
 			if self.just_pressed['A']:
 				for character in self.character_sprites:
-					
 					if check_connections(100, self.player, character):
 						self.player.block()
 						character.change_facing_direction(self.player.rect.center)
 						self.create_dialog(character)
 						character.can_rotate = False
-			
-			if self.just_pressed['start']:
-				self.index_open = not self.index_open
-				self.player.blocked = not self.player.blocked
+
+	def _draw_rpg_panel_btn(self, label, rect, bg='#1F3E36', border='#E8C15A', text_color='#FFFFFF'):
+		pygame.draw.rect(self.display_surface, bg, rect, 0, 12)
+		pygame.draw.rect(self.display_surface, border, rect, 3, 12)
+		surf = self.fonts['bold'].render(label, True, text_color)
+		self.display_surface.blit(surf, surf.get_rect(center=rect.center))
+		self._menu_buttons[label] = rect
+
+	def _draw_main_menu(self, dt):
+		# Live dimmed overworld behind the RPG title frame (unique Pokemon look!)
+		self.all_sprites.draw(self.player)
+		dim = pygame.Surface((WINDOW_WIDTH, WINDOW_HEIGHT), pygame.SRCALPHA, 32)
+		dim.fill((12, 34, 28, 195))
+		self.display_surface.blit(dim, (0, 0))
+
+		cx = WINDOW_WIDTH // 2
+		self._menu_anim += ANIMATION_SPEED * dt
+
+		# Subtle showcase sprites (Sparchu, Player, Cleaf)
+		for name, ox in (('Sparchu', -235), ('Cleaf', 235)):
+			frames = self.monster_frames['monsters'].get(name, {}).get('idle', [])
+			if frames:
+				spr = frames[int(self._menu_anim) % len(frames)]
+				self.display_surface.blit(spr, spr.get_rect(center=(cx + ox, int(WINDOW_HEIGHT * 0.56))))
+
+		# Title banner
+		title_surf = self.fonts['big'].render("POKEMON RPG", True, '#F7D26A')
+		shadow_surf = self.fonts['big'].render("POKEMON RPG", True, '#0D1E1A')
+		t_rect = title_surf.get_rect(center=(cx, int(WINDOW_HEIGHT * 0.19)))
+		self.display_surface.blit(shadow_surf, t_rect.move(3, 3))
+		self.display_surface.blit(title_surf, t_rect)
+
+		sub_surf = self.fonts['regular'].render("EXPLORE • COLLECT • BATTLE", True, '#CFE6D8')
+		self.display_surface.blit(sub_surf, sub_surf.get_rect(center=(cx, int(WINDOW_HEIGHT * 0.27))))
+
+		# RPG menu buttons
+		self._menu_buttons.clear()
+		bw, bh = 250, 56
+		gap = 72
+		y0 = int(WINDOW_HEIGHT * 0.42)
+		self._draw_rpg_panel_btn("PLAY", pygame.Rect(cx - bw // 2, y0, bw, bh), bg='#276B53', border='#F7D26A')
+		self._draw_rpg_panel_btn("SETTINGS", pygame.Rect(cx - bw // 2, y0 + gap, bw, bh), bg='#203F4B', border='#9AD1D4')
+		self._draw_rpg_panel_btn("QUIT", pygame.Rect(cx - bw // 2, y0 + gap * 2, bw, bh), bg='#5A2727', border='#E89A90')
+
+	def _draw_settings_menu(self):
+		self.all_sprites.draw(self.player)
+		dim = pygame.Surface((WINDOW_WIDTH, WINDOW_HEIGHT), pygame.SRCALPHA, 32)
+		dim.fill((12, 30, 26, 215))
+		self.display_surface.blit(dim, (0, 0))
+
+		cx = WINDOW_WIDTH // 2
+		panel = pygame.Rect(cx - 260, 46, 520, WINDOW_HEIGHT - 92)
+		pygame.draw.rect(self.display_surface, '#182C28', panel, 0, 16)
+		pygame.draw.rect(self.display_surface, '#E8C15A', panel, 3, 16)
+
+		title = self.fonts['big'].render("SETTINGS", True, '#F7D26A')
+		self.display_surface.blit(title, title.get_rect(center=(cx, 92)))
+
+		self._menu_buttons.clear()
+		bw, bh = 420, 56
+		ctrl_label = f"CONTROLS: {'JOYSTICK' if self.game_settings['control_mode'] == 'joystick' else 'D-PAD'}"
+		dbg_label = f"DEBUG INFO: {'ON' if self.game_settings['debug'] else 'OFF'}"
+		aud_label = f"AUDIO: {'ON' if self.game_settings['audio_enabled'] else 'OFF'}"
+
+		self._draw_rpg_panel_btn(ctrl_label, pygame.Rect(cx - bw // 2, 146, bw, bh), bg='#21463E', border='#8FD8B5')
+		self._draw_rpg_panel_btn(dbg_label, pygame.Rect(cx - bw // 2, 222, bw, bh), bg='#21463E', border='#8FD8B5')
+		self._draw_rpg_panel_btn(aud_label, pygame.Rect(cx - bw // 2, 298, bw, bh), bg='#21463E', border='#8FD8B5')
+		self._draw_rpg_panel_btn("BACK", pygame.Rect(cx - 120, 396, 240, 52), bg='#3A4A46', border='#E8C15A')
+
+	def _draw_pause_menu(self):
+		self.all_sprites.draw(self.player)
+		dim = pygame.Surface((WINDOW_WIDTH, WINDOW_HEIGHT), pygame.SRCALPHA, 32)
+		dim.fill((10, 24, 20, 205))
+		self.display_surface.blit(dim, (0, 0))
+
+		cx = WINDOW_WIDTH // 2
+		panel = pygame.Rect(cx - 190, 58, 380, WINDOW_HEIGHT - 116)
+		pygame.draw.rect(self.display_surface, '#182C28', panel, 0, 16)
+		pygame.draw.rect(self.display_surface, '#E8C15A', panel, 3, 16)
+
+		title = self.fonts['big'].render("PAUSED", True, '#F7D26A')
+		self.display_surface.blit(title, title.get_rect(center=(cx, 108)))
+
+		self._menu_buttons.clear()
+		bw, bh = 280, 52
+		y0, gap = 160, 68
+		self._draw_rpg_panel_btn("RESUME", pygame.Rect(cx - bw // 2, y0, bw, bh), bg='#276B53', border='#F7D26A')
+		self._draw_rpg_panel_btn("SETTINGS", pygame.Rect(cx - bw // 2, y0 + gap, bw, bh), bg='#203F4B', border='#9AD1D4')
+		self._draw_rpg_panel_btn("MAIN MENU", pygame.Rect(cx - bw // 2, y0 + gap * 2, bw, bh), bg='#3A4A46', border='#E8C15A')
+		self._draw_rpg_panel_btn("QUIT", pygame.Rect(cx - bw // 2, y0 + gap * 3, bw, bh), bg='#5A2727', border='#E89A90')
 
 	@global_profiler.profile_func()
 	def create_dialog(self, character):
@@ -420,44 +549,127 @@ class Game:
 			self.tint_mode = 'tint'
 
 	def _apply_audio_duck(self, scale):
-		if hasattr(self, 'audio'):
-			for snd in self.audio.values():
-				try:
-					snd.set_volume(scale)
-				except Exception:
-					pass
+		self._apply_audio_setting()
+
+	def _close_dex(self):
+		self.index_open = False
+		self.player.blocked = False
+		self.monster_index.selected_index = None
+		self.monster_index.drag_finger_id = None
+
+	def _handle_menu_tap(self, pos):
+		for label, rect in list(self._menu_buttons.items()):
+			if rect.collidepoint(pos):
+				if self.screen_state == 'MENU':
+					if label == 'PLAY':
+						self.screen_state = 'PLAYING'
+						self.joypad.release_all()
+					elif label == 'SETTINGS':
+						self._settings_return_state = 'MENU'
+						self.screen_state = 'SETTINGS'
+					elif label == 'QUIT':
+						self._clean_exit()
+				elif self.screen_state == 'SETTINGS':
+					if label.startswith('CONTROLS:'):
+						nxt = 'dpad' if self.game_settings['control_mode'] == 'joystick' else 'joystick'
+						self.game_settings['control_mode'] = nxt
+						self.joypad.set_control_mode(nxt)
+						self._save_settings()
+					elif label.startswith('DEBUG INFO:'):
+						self.game_settings['debug'] = not self.game_settings['debug']
+						self._save_settings()
+					elif label.startswith('AUDIO:'):
+						self.game_settings['audio_enabled'] = not self.game_settings['audio_enabled']
+						self._apply_audio_setting()
+						self._save_settings()
+					elif label == 'BACK':
+						self.screen_state = self._settings_return_state
+				elif self.screen_state == 'PAUSED':
+					if label == 'RESUME':
+						self.screen_state = 'PLAYING'
+						self.joypad.release_all()
+					elif label == 'SETTINGS':
+						self._settings_return_state = 'PAUSED'
+						self.screen_state = 'SETTINGS'
+					elif label == 'MAIN MENU':
+						self._close_dex()
+						self.screen_state = 'MENU'
+						self.joypad.release_all()
+					elif label == 'QUIT':
+						self._clean_exit()
+				return True
+		return False
+
+	def _clean_exit(self):
+		self._save_settings()
+		self.lifecycle.shutdown()
+		global_profiler.save_report(directory = BASE_DIR)
+		pygame.quit()
+		exit()
 
 	@global_profiler.profile_func()
 	def run(self):
 		while True:
 			res = self.lifecycle.wait_if_paused(self.display_surface, self.clock)
 			if res == 'quit':
-				self.lifecycle.shutdown()
-				global_profiler.save_report(directory = BASE_DIR)
-				pygame.quit()
-				exit()
+				self._clean_exit()
 			delta_time = min(0.05, self.clock.tick(60) / 1000)
 			global_profiler.start_frame()
 			self.display_surface.fill('black')
 
-			# reset input
+			# reset per-frame input
 			for key in self.just_pressed:
 				self.just_pressed[key] = False
 			self.joypad.reset_just_pressed()
 
-			# event loop 
+			# event loop
 			for event in pygame.event.get():
 				if self.lifecycle.handle_event(event):
 					continue
 				if event.type == pygame.QUIT:
-					self.lifecycle.shutdown()
-					global_profiler.save_report(directory = BASE_DIR)
-					pygame.quit()
-					exit()
+					self._clean_exit()
+
+				if self.screen_state in ('MENU', 'SETTINGS', 'PAUSED'):
+					if is_back_event(event):
+						if self.screen_state == 'SETTINGS':
+							self.screen_state = self._settings_return_state
+						elif self.screen_state == 'PAUSED':
+							self.screen_state = 'PLAYING'
+						else:
+							self._clean_exit()
+					elif event.type == pygame.FINGERUP:
+						if not is_edge_touch(event, bottom_margin=0.04, top_margin=0.02):
+							self._handle_menu_tap((event.x * WINDOW_WIDTH, event.y * WINDOW_HEIGHT))
+					elif event.type == pygame.MOUSEBUTTONUP and not getattr(event, 'touch', False):
+						self._handle_menu_tap(event.pos)
+					continue
+
+				# In active gameplay: route Dex touch drags/close first when Dex is open
+				if self.index_open and event.type in (pygame.FINGERDOWN, pygame.FINGERMOTION, pygame.FINGERUP):
+					dex_res = self.monster_index.handle_touch(event)
+					if dex_res == 'close':
+						self._close_dex()
+						continue
+					if dex_res == 'consumed':
+						continue
+
 				if event.type in (pygame.FINGERDOWN, pygame.FINGERMOTION, pygame.FINGERUP):
 					self.joypad.process_input(event)
 
-			# unified input processing (pygame 2.1.0-safe: avoid get_just_pressed and huge K_AC_BACK indices)
+			if self.screen_state == 'MENU':
+				self._draw_main_menu(delta_time)
+				pygame.display.update()
+				continue
+			if self.screen_state == 'SETTINGS':
+				self._draw_settings_menu()
+				pygame.display.update()
+				continue
+			if self.screen_state == 'PAUSED':
+				self._draw_pause_menu()
+				pygame.display.update()
+				continue
+
+			# unified input processing
 			keys = pygame.key.get_pressed()
 			def _key_down(code):
 				try:
@@ -473,6 +685,7 @@ class Game:
 				'A': _key_down(pygame.K_SPACE),
 				'B': _key_down(pygame.K_ESCAPE) or _key_down(pygame.K_AC_BACK),
 				'start': _key_down(pygame.K_RETURN),
+				'pause': False,
 			}
 			prev_keys = getattr(self, '_prev_keys', {})
 
@@ -482,18 +695,31 @@ class Game:
 					self.just_pressed[key] = True
 			self._prev_keys = cur_keys
 
-			# handle closing the game
+			# Toggle Monster Index on DEX pill (works for both opening AND closing!)
+			if self.just_pressed['start'] and not self.dialog_tree and not self.battle and not self.evolution:
+				if self.index_open:
+					self._close_dex()
+				else:
+					self.index_open = True
+					self.player.blocked = True
+					self.joypad.release_all()
+				self.just_pressed['start'] = False
+
+			# Pause menu on II pill or B / Back when no overlay is open
 			is_overlay_active = self.dialog_tree or self.battle or self.index_open or self.evolution
+			if self.just_pressed['pause'] and not self.battle:
+				self.screen_state = 'PAUSED'
+				self.joypad.release_all()
+				continue
 			if self.just_pressed['B'] and not is_overlay_active:
-				if not self.player.blocked:
-					global_profiler.save_report(directory = BASE_DIR)
-					pygame.quit()
-					exit()
-			
+				self.screen_state = 'PAUSED'
+				self.joypad.release_all()
+				continue
+
 			if self.game_over and self.just_pressed['A']:
-				global_profiler.save_report()
-				pygame.quit()
-				exit()
+				self.screen_state = 'MENU'
+				self.game_over = False
+				continue
 
 			# update 
 			with global_profiler.measure("Game_Update"):
@@ -504,28 +730,36 @@ class Game:
 					self.encounter_timer.update()
 					self.input()
 					self.transition_check()
-					self.all_sprites.update(delta_time, self.input_state)
-					self.check_monster()
+					if not self.index_open:
+						self.all_sprites.update(delta_time, self.input_state)
+						self.check_monster()
 
 			# drawing
 			with global_profiler.measure("Game_Draw"):
-				# overworld drawing
 				if not self.battle:
 					self.all_sprites.draw(self.player)
 			
 			# overlays
 			with global_profiler.measure("Overlays"):
-				if self.dialog_tree: self.dialog_tree.update()
-				if self.index_open:  self.monster_index.update(delta_time, self.just_pressed)
-				if self.battle:      self.battle.update(delta_time, self.joypad)
-				if self.evolution:   self.evolution.update(delta_time)
-				if self.game_over:   self.draw_game_over()
-				self.joypad.draw()
+				if self.dialog_tree:
+					self.dialog_tree.update()
+				if self.index_open:
+					dex_ret = self.monster_index.update(delta_time, self.just_pressed)
+					if dex_ret == 'close':
+						self._close_dex()
+				if self.battle:
+					self.battle.update(delta_time, self.joypad)
+				if self.evolution:
+					self.evolution.update(delta_time)
+				if self.game_over:
+					self.draw_game_over()
+				self.joypad.draw(show_controls=not self.index_open)
 
-			# debug info
-			with global_profiler.measure("Debug_Draw"):
-				debug(f'FPS: {int(self.clock.get_fps())}', x = 50)
-				debug(f'Rendered Sprites: {self.all_sprites.rendered_sprite_count}', x = 50, y = 40)
+			# debug info — hidden unless toggled ON in Settings!
+			if self.game_settings.get('debug', False):
+				with global_profiler.measure("Debug_Draw"):
+					debug(f'FPS: {int(self.clock.get_fps())}', x = 24, y = 62)
+					debug(f'Rendered Sprites: {self.all_sprites.rendered_sprite_count}', x = 24, y = 92)
 
 			self.tint_screen(delta_time)
 			global_profiler.end_frame()
