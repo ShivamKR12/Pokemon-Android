@@ -136,9 +136,9 @@ class Game:
 		for key, surf in self.bg_frames.items():
 			self.bg_frames[key] = pygame.transform.scale(surf, (WINDOW_WIDTH, WINDOW_HEIGHT))
 
-		# Pre-scale battle UI
-		self.monster_frames['scaled_ui'] = {key: pygame.transform.scale_by(surf, 1.0) for key, surf in self.monster_frames['ui'].items()}
-		self.monster_frames['scaled_icons'] = {key: pygame.transform.scale_by(surf, 1.0) for key, surf in self.monster_frames['icons'].items()}
+		# Pre-scale battle UI (avoid pygame-ce-only transform.scale_by)
+		self.monster_frames['scaled_ui'] = {key: surf.copy() for key, surf in self.monster_frames['ui'].items()}
+		self.monster_frames['scaled_icons'] = {key: surf.copy() for key, surf in self.monster_frames['icons'].items()}
 	
 		self.audio = audio_importer('audio')
 
@@ -434,21 +434,30 @@ class Game:
 				if event.type in (pygame.FINGERDOWN, pygame.FINGERMOTION, pygame.FINGERUP):
 					self.joypad.process_input(event)
 
-			# unified input processing
+			# unified input processing (pygame 2.1.0-safe: avoid get_just_pressed and huge K_AC_BACK indices)
 			keys = pygame.key.get_pressed()
-			just_keys = pygame.key.get_just_pressed()
+			def _key_down(code):
+				try:
+					return bool(keys[code])
+				except (IndexError, ValueError):
+					return False
 
-			self.input_state['up'] = keys[pygame.K_UP] or self.joypad.input_state['up']
-			self.input_state['down'] = keys[pygame.K_DOWN] or self.joypad.input_state['down']
-			self.input_state['left'] = keys[pygame.K_LEFT] or self.joypad.input_state['left']
-			self.input_state['right'] = keys[pygame.K_RIGHT] or self.joypad.input_state['right']
-			self.input_state['A'] = keys[pygame.K_SPACE] or self.joypad.input_state['A']
-			self.input_state['B'] = (keys[pygame.K_ESCAPE] or keys[pygame.K_AC_BACK]) or self.joypad.input_state['B']
-			self.input_state['start'] = keys[pygame.K_RETURN] or self.joypad.input_state['start']
+			cur_keys = {
+				'up': _key_down(pygame.K_UP),
+				'down': _key_down(pygame.K_DOWN),
+				'left': _key_down(pygame.K_LEFT),
+				'right': _key_down(pygame.K_RIGHT),
+				'A': _key_down(pygame.K_SPACE),
+				'B': _key_down(pygame.K_ESCAPE) or _key_down(pygame.K_AC_BACK),
+				'start': _key_down(pygame.K_RETURN),
+			}
+			prev_keys = getattr(self, '_prev_keys', {})
 
-			for key, just_key_code in [('up', pygame.K_UP), ('down', pygame.K_DOWN), ('left', pygame.K_LEFT), ('right', pygame.K_RIGHT), ('A', pygame.K_SPACE), ('start', pygame.K_RETURN), ('B', pygame.K_ESCAPE), ('B', pygame.K_AC_BACK)]:
-				if just_keys[just_key_code] or self.joypad.just_pressed.get(key, False):
+			for key, pressed in cur_keys.items():
+				self.input_state[key] = pressed or self.joypad.input_state[key]
+				if (pressed and not prev_keys.get(key, False)) or self.joypad.just_pressed.get(key, False):
 					self.just_pressed[key] = True
+			self._prev_keys = cur_keys
 
 			# handle closing the game
 			is_overlay_active = self.dialog_tree or self.battle or self.index_open or self.evolution

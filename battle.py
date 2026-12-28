@@ -350,7 +350,11 @@ class Battle:
 				icon_surf = self.monster_frames['scaled_ui'][f"{choice_data['icon']}_highlight"]
 			else:
 				original_icon_surf = self.monster_frames['scaled_ui'][choice_data['icon']]
-				icon_surf = pygame.transform.grayscale(original_icon_surf)
+				if hasattr(pygame.transform, 'grayscale'):
+					icon_surf = pygame.transform.grayscale(original_icon_surf)
+				else:
+					icon_surf = original_icon_surf.copy()
+					icon_surf.fill((140, 140, 140), special_flags=pygame.BLEND_RGB_MULT)
 			
 			icon_rect = icon_surf.get_rect(center = self.current_monster.rect.midright + choice_data['pos'] * self.scale)
 			self.display_surface.blit(icon_surf, icon_rect)
