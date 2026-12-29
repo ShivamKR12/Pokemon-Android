@@ -9,13 +9,22 @@ from functools import wraps
 from typing import Any, Callable, Dict, Generator, List, Optional
 
 pygame.init()
-font = pygame.font.Font(None, 50)
+font = pygame.font.Font(None, 34)
+_DEBUG_TEXT_CACHE = {}
 
 def debug(info, y = 10, x = 10):
 	display_surface = pygame.display.get_surface()
-	debug_surf = font.render(str(info),True,'White')
-	debug_rect = debug_surf.get_rect(topleft = (x,y))
-	display_surface.blit(debug_surf,debug_rect)
+	text = str(info)
+	debug_surf = _DEBUG_TEXT_CACHE.get(text)
+	if debug_surf is None:
+		if len(_DEBUG_TEXT_CACHE) > 256:
+			_DEBUG_TEXT_CACHE.clear()
+		txt = font.render(text, True, 'White')
+		debug_surf = pygame.Surface((txt.get_width() + 12, txt.get_height() + 6), pygame.SRCALPHA, 32)
+		debug_surf.fill((0, 0, 0, 150))
+		debug_surf.blit(txt, (6, 3))
+		_DEBUG_TEXT_CACHE[text] = debug_surf
+	display_surface.blit(debug_surf, (x, y))
 
 class ThreadSampleBuffer:
     """
@@ -92,11 +101,14 @@ class Profiler:
 
     def profile_func(self, category: Optional[str] = None) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
         def decorator(func: Callable[..., Any]) -> Callable[..., Any]:
+            # Zero wrapper overhead when profiler is disabled
+            if not self.enabled:
+                return func
+
             cat: str = category or f"{func.__module__}.{func.__qualname__}"
 
             @wraps(func)
             def wrapper(*args: Any, **kwargs: Any) -> Any:
-                # Dynamic check: executes without tracking overhead if self.enabled is False
                 if not self.enabled:
                     return func(*args, **kwargs)
                 with self.measure(cat):

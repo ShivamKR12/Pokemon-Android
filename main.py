@@ -107,6 +107,17 @@ class Game:
 		self.joypad = JoyPad(self.fonts['big'], control_mode=self.game_settings['control_mode'])
 		self._menu_anim = 0.0
 		self._menu_buttons = {}
+		self._dim_menu = pygame.Surface((WINDOW_WIDTH, WINDOW_HEIGHT), pygame.SRCALPHA, 32)
+		self._dim_menu.fill((12, 34, 28, 195))
+		self._dim_settings = pygame.Surface((WINDOW_WIDTH, WINDOW_HEIGHT), pygame.SRCALPHA, 32)
+		self._dim_settings.fill((12, 30, 26, 215))
+		self._dim_pause = pygame.Surface((WINDOW_WIDTH, WINDOW_HEIGHT), pygame.SRCALPHA, 32)
+		self._dim_pause.fill((10, 24, 20, 205))
+		self._perf_timer = 0
+		self._perf_frames = 0
+		self._perf_upd = 0.0
+		self._perf_draw = 0.0
+		self._perf_flip = 0.0
 		self._apply_audio_setting()
 
 	def _load_settings(self):
@@ -198,16 +209,23 @@ class Game:
 		for group in (self.all_sprites, self.collision_sprites, self.transition_sprites, self.character_sprites):
 			group.empty()
 
-		# map background
-		map_width = tmx_map.width * TILE_SIZE
-		map_height = tmx_map.height * TILE_SIZE
-		bg_surface = pygame.Surface((map_width, map_height)).convert()
-
-		# terrain
+		# chunked map terrain background (avoids allocating a giant 5504x5504 ~120MB surface!)
+		chunk_tiles = 8
+		chunk_px = chunk_tiles * TILE_SIZE
+		chunk_map = {}
 		for layer in ['Terrain', 'Terrain Top']:
 			for x, y, tile_surf in tmx_map.get_layer_by_name(layer).tiles():
-				bg_surface.blit(tile_surf, (x * TILE_SIZE, y * TILE_SIZE))
-		Sprite((0, 0), bg_surface, self.all_sprites, WORLD_LAYERS['bg'])
+				cx, cy = x // chunk_tiles, y // chunk_tiles
+				csurf = chunk_map.get((cx, cy))
+				if csurf is None:
+					csurf = pygame.Surface((chunk_px, chunk_px)).convert()
+					chunk_map[(cx, cy)] = csurf
+				csurf.blit(tile_surf, ((x - cx * chunk_tiles) * TILE_SIZE, (y - cy * chunk_tiles) * TILE_SIZE))
+		bg_chunks = [
+			(pygame.Rect(cx * chunk_px, cy * chunk_px, chunk_px, chunk_px), csurf)
+			for (cx, cy), csurf in chunk_map.items()
+		]
+		self.all_sprites.set_bg_chunks(bg_chunks)
 
 		# water 
 		for water_obj in tmx_map.get_layer_by_name('Water'):
@@ -287,9 +305,7 @@ class Game:
 	def _draw_main_menu(self, dt):
 		# Live dimmed overworld behind the RPG title frame (unique Pokemon look!)
 		self.all_sprites.draw(self.player)
-		dim = pygame.Surface((WINDOW_WIDTH, WINDOW_HEIGHT), pygame.SRCALPHA, 32)
-		dim.fill((12, 34, 28, 195))
-		self.display_surface.blit(dim, (0, 0))
+		self.display_surface.blit(self._dim_menu, (0, 0))
 
 		cx = WINDOW_WIDTH // 2
 		self._menu_anim += ANIMATION_SPEED * dt
@@ -322,9 +338,7 @@ class Game:
 
 	def _draw_settings_menu(self):
 		self.all_sprites.draw(self.player)
-		dim = pygame.Surface((WINDOW_WIDTH, WINDOW_HEIGHT), pygame.SRCALPHA, 32)
-		dim.fill((12, 30, 26, 215))
-		self.display_surface.blit(dim, (0, 0))
+		self.display_surface.blit(self._dim_settings, (0, 0))
 
 		cx = WINDOW_WIDTH // 2
 		panel = pygame.Rect(cx - 260, 46, 520, WINDOW_HEIGHT - 92)
@@ -347,9 +361,7 @@ class Game:
 
 	def _draw_pause_menu(self):
 		self.all_sprites.draw(self.player)
-		dim = pygame.Surface((WINDOW_WIDTH, WINDOW_HEIGHT), pygame.SRCALPHA, 32)
-		dim.fill((10, 24, 20, 205))
-		self.display_surface.blit(dim, (0, 0))
+		self.display_surface.blit(self._dim_pause, (0, 0))
 
 		cx = WINDOW_WIDTH // 2
 		panel = pygame.Rect(cx - 190, 58, 380, WINDOW_HEIGHT - 116)
@@ -662,15 +674,15 @@ class Game:
 
 			if self.screen_state == 'MENU':
 				self._draw_main_menu(delta_time)
-				pygame.display.update()
+				pygame.display.flip()
 				continue
 			if self.screen_state == 'SETTINGS':
 				self._draw_settings_menu()
-				pygame.display.update()
+				pygame.display.flip()
 				continue
 			if self.screen_state == 'PAUSED':
 				self._draw_pause_menu()
-				pygame.display.update()
+				pygame.display.flip()
 				continue
 
 			# unified input processing
@@ -726,6 +738,7 @@ class Game:
 				continue
 
 			# update 
+			_t0 = pygame.time.get_ticks()
 			with global_profiler.measure("Game_Update"):
 				self.dialog_cooldown.update()
 				
@@ -735,8 +748,9 @@ class Game:
 					self.input()
 					self.transition_check()
 					if not self.index_open:
-						self.all_sprites.update(delta_time, self.input_state)
+						self.all_sprites.update_visible(delta_time, self.input_state, self.player)
 						self.check_monster()
+			_t1 = pygame.time.get_ticks()
 
 			# drawing
 			with global_profiler.measure("Game_Draw"):
@@ -763,11 +777,24 @@ class Game:
 			if self.game_settings.get('debug', False):
 				with global_profiler.measure("Debug_Draw"):
 					debug(f'FPS: {int(self.clock.get_fps())}', x = 24, y = 62)
-					debug(f'Rendered Sprites: {self.all_sprites.rendered_sprite_count}', x = 24, y = 92)
+					debug(f'Rendered Sprites: {self.all_sprites.rendered_sprite_count}', x = 24, y = 94)
 
 			self.tint_screen(delta_time)
+			_t2 = pygame.time.get_ticks()
 			global_profiler.end_frame()
-			pygame.display.update()
+			pygame.display.flip()
+			_t3 = pygame.time.get_ticks()
+
+			self._perf_frames += 1
+			self._perf_upd += (_t1 - _t0)
+			self._perf_draw += (_t2 - _t1)
+			self._perf_flip += (_t3 - _t2)
+			if _t3 - self._perf_timer >= 2000:
+				n = max(1, self._perf_frames)
+				print(f"[PERF] fps={self.clock.get_fps():.1f} upd={self._perf_upd/n:.1f}ms draw={self._perf_draw/n:.1f}ms flip={self._perf_flip/n:.1f}ms spr={self.all_sprites.rendered_sprite_count}")
+				self._perf_timer = _t3
+				self._perf_frames = 0
+				self._perf_upd = self._perf_draw = self._perf_flip = 0.0
 
 
 if __name__ == '__main__':

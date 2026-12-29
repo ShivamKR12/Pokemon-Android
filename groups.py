@@ -1,11 +1,21 @@
 from settings import * 
 from support import import_image
 from entities import Entity
+from sprites import AnimatedSprite
 from debug import global_profiler
 
 
+_BUCKET_SIZE = 512
+
+
 class AllSprites(pygame.sprite.Group):
-	@global_profiler.profile_func()
+	"""
+	Spatially-bucketed overworld sprite group.
+	Instead of iterating/sorting all ~1,700 world sprites every frame, only
+	sprites inside the 2-4 512x512 cells overlapping the camera (plus the small
+	set of dynamic Entity sprites) are updated, sorted, and drawn.
+	"""
+
 	def __init__(self, zoom = 1.0):
 		super().__init__()
 		
@@ -23,52 +33,225 @@ class AllSprites(pygame.sprite.Group):
 		
 		self.rendered_sprite_count = 0
 
-	@global_profiler.profile_func()
+		# Spatial index & chunked terrain background
+		self._buckets = {}       # (bx, by) -> {'water': [], 'bg': [], 'main': [], 'top': []}
+		self._sprite_keys = {}   # sprite -> list of (bx, by, layer_name)
+		self._dynamic = []       # Entity sprites (Player + NPCs)
+		self._bg_chunks = []     # list of (rect, surface) for terrain chunks
+
+	def set_bg_chunks(self, chunks):
+		self._bg_chunks = chunks
+
+	def empty(self):
+		super().empty()
+		self._buckets.clear()
+		self._sprite_keys.clear()
+		self._dynamic.clear()
+		self._bg_chunks = []
+
+	def _layer_name(self, z):
+		if z < WORLD_LAYERS['bg']:
+			return 'water'
+		if z < WORLD_LAYERS['main']:
+			return 'bg'
+		if z == WORLD_LAYERS['main']:
+			return 'main'
+		return 'top'
+
+	def add_internal(self, sprite, layer=None):
+		super().add_internal(sprite, layer)
+		if isinstance(sprite, Entity):
+			if sprite not in self._dynamic:
+				self._dynamic.append(sprite)
+			return
+		r = sprite.rect
+		bx0 = r.left // _BUCKET_SIZE
+		bx1 = max(bx0, (r.right - 1) // _BUCKET_SIZE)
+		by0 = r.top // _BUCKET_SIZE
+		by1 = max(by0, (r.bottom - 1) // _BUCKET_SIZE)
+		lname = self._layer_name(sprite.z)
+		keys = []
+		for bx in range(bx0, bx1 + 1):
+			for by in range(by0, by1 + 1):
+				bucket = self._buckets.get((bx, by))
+				if bucket is None:
+					bucket = {'water': [], 'bg': [], 'main': [], 'top': []}
+					self._buckets[(bx, by)] = bucket
+				bucket[lname].append(sprite)
+				keys.append((bx, by, lname))
+		self._sprite_keys[sprite] = keys
+
+	def remove_internal(self, sprite):
+		super().remove_internal(sprite)
+		if sprite in self._dynamic:
+			self._dynamic.remove(sprite)
+			return
+		keys = self._sprite_keys.pop(sprite, None)
+		if keys:
+			for bx, by, lname in keys:
+				bucket = self._buckets.get((bx, by))
+				if bucket:
+					lst = bucket[lname]
+					if sprite in lst:
+						lst.remove(sprite)
+
+	def _visible_bucket_coords(self, ox, oy):
+		view_w = WINDOW_WIDTH / self.zoom
+		view_h = WINDOW_HEIGHT / self.zoom
+		bx0 = int(ox // _BUCKET_SIZE)
+		bx1 = int((ox + view_w) // _BUCKET_SIZE)
+		by0 = int(oy // _BUCKET_SIZE)
+		by1 = int((oy + view_h) // _BUCKET_SIZE)
+		return bx0, bx1, by0, by1, view_w, view_h
+
+	def update_visible(self, delta_time, input_state, player):
+		"""Update dynamic entities and only visible animated tiles."""
+		for entity in self._dynamic:
+			entity.update(delta_time, input_state)
+		ox = player.rect.centerx - WINDOW_WIDTH * 0.5 / self.zoom
+		oy = player.rect.centery - WINDOW_HEIGHT * 0.5 / self.zoom
+		bx0, bx1, by0, by1, _, _ = self._visible_bucket_coords(ox, oy)
+		seen = set()
+		for bx in range(bx0, bx1 + 1):
+			for by in range(by0, by1 + 1):
+				bucket = self._buckets.get((bx, by))
+				if not bucket:
+					continue
+				for lname in ('water', 'bg'):
+					for sp in bucket[lname]:
+						if isinstance(sp, AnimatedSprite):
+							sid = id(sp)
+							if sid not in seen:
+								seen.add(sid)
+								sp.animate(delta_time)
+
 	def draw(self, player):
-		self.rendered_sprite_count = 0 # reset count
-		
-		# calculate the camera
-		self.offset = vector(player.rect.center) - vector(WINDOW_WIDTH / 2 / self.zoom, WINDOW_HEIGHT / 2 / self.zoom)
-		shadow_offset = vector(40, 110) * self.zoom
+		self.rendered_sprite_count = 0
+		zoom = self.zoom
+		ox = player.rect.centerx - WINDOW_WIDTH * 0.5 / zoom
+		oy = player.rect.centery - WINDOW_HEIGHT * 0.5 / zoom
+		self.offset.x = ox
+		self.offset.y = oy
+		shadow_off_x = 40 * zoom
+		shadow_off_y = 110 * zoom
 
-		bg_sprites = [sprite for sprite in self if sprite.z < WORLD_LAYERS['main']]
-		main_sprites = sorted([sprite for sprite in self if sprite.z == WORLD_LAYERS['main']], key = lambda sprite: sprite.y_sort)
-		fg_sprites = [sprite for sprite in self if sprite.z > WORLD_LAYERS['main']]
+		bx0, bx1, by0, by1, view_w, view_h = self._visible_bucket_coords(ox, oy)
+		ox_i = int(ox)
+		oy_i = int(oy)
+		view_right = ox + view_w
+		view_bottom = oy + view_h
 
-		for layer in (bg_sprites, main_sprites, fg_sprites):
-			# y-sort
-			for sprite in layer:
-				cull_rect = pygame.Rect(0,0, sprite.rect.width * self.zoom, sprite.rect.height * self.zoom)
-				cull_rect.center = (vector(sprite.rect.center) - self.offset) * self.zoom
+		disp = self.display_surface
+		water_list = []
+		bg_list = []
+		main_list = []
+		top_list = []
+		seen = set()
 
-				if self.camera_rect.colliderect(cull_rect):
-					self.rendered_sprite_count += 1
+		for bx in range(bx0, bx1 + 1):
+			for by in range(by0, by1 + 1):
+				bucket = self._buckets.get((bx, by))
+				if not bucket:
+					continue
+				for sp in bucket['water']:
+					sid = id(sp)
+					if sid not in seen:
+						seen.add(sid)
+						water_list.append(sp)
+				for sp in bucket['bg']:
+					sid = id(sp)
+					if sid not in seen:
+						seen.add(sid)
+						bg_list.append(sp)
+				for sp in bucket['main']:
+					sid = id(sp)
+					if sid not in seen:
+						seen.add(sid)
+						main_list.append(sp)
+				for sp in bucket['top']:
+					sid = id(sp)
+					if sid not in seen:
+						seen.add(sid)
+						top_list.append(sp)
 
-					scaled_image = sprite.get_scaled_image(self.zoom)
-					scaled_rect = scaled_image.get_rect(center = cull_rect.center)
+		for entity in self._dynamic:
+			main_list.append(entity)
 
-					# shadow
-					if isinstance(sprite, Entity):
-						if self.zoom not in self.shadow_cache:
-							scaled_shadow_size = (int(self.shadow_surf.get_width() * self.zoom), int(self.shadow_surf.get_height() * self.zoom))
-							self.shadow_cache[self.zoom] = pygame.transform.scale(self.shadow_surf, scaled_shadow_size)
-						
-						scaled_shadow = self.shadow_cache[self.zoom]
-						shadow_pos = scaled_rect.topleft + shadow_offset
-						self.display_surface.blit(scaled_shadow, shadow_pos)
+		# 1. Water layer
+		for sp in water_list:
+			r = sp.rect
+			if r.right < ox or r.left > view_right or r.bottom < oy or r.top > view_bottom:
+				continue
+			self.rendered_sprite_count += 1
+			img = sp.image if zoom == 1.0 else sp.get_scaled_image(zoom)
+			disp.blit(img, (r.x - ox_i, r.y - oy_i) if zoom == 1.0 else img.get_rect(center=((r.centerx - ox) * zoom, (r.centery - oy) * zoom)))
 
-					self.display_surface.blit(scaled_image, scaled_rect)
+		# 2. Chunked terrain background
+		for chunk_rect, chunk_surf in self._bg_chunks:
+			if chunk_rect.right < ox or chunk_rect.left > view_right or chunk_rect.bottom < oy or chunk_rect.top > view_bottom:
+				continue
+			self.rendered_sprite_count += 1
+			if zoom == 1.0:
+				disp.blit(chunk_surf, (chunk_rect.x - ox_i, chunk_rect.y - oy_i))
+			else:
+				sw = max(1, int(chunk_surf.get_width() * zoom))
+				sh = max(1, int(chunk_surf.get_height() * zoom))
+				disp.blit(pygame.transform.scale(chunk_surf, (sw, sh)), ((chunk_rect.x - ox) * zoom, (chunk_rect.y - oy) * zoom))
 
-					# notice icon
-					if sprite == player and player.noticed:
-						if self.zoom not in self.notice_cache:
-							
-							scaled_notice_size = (int(self.notice_surf.get_width() * self.zoom), int(self.notice_surf.get_height() * self.zoom))
-							self.notice_cache[self.zoom] = pygame.transform.scale(self.notice_surf, scaled_notice_size)
-						
-						scaled_notice = self.notice_cache[self.zoom]
-						notice_rect = scaled_notice.get_rect(midbottom = scaled_rect.midtop)
-						self.display_surface.blit(scaled_notice, notice_rect)
+		# 3. Coast / bg sprites (drawn over terrain)
+		for sp in bg_list:
+			r = sp.rect
+			if r.right < ox or r.left > view_right or r.bottom < oy or r.top > view_bottom:
+				continue
+			self.rendered_sprite_count += 1
+			img = sp.image if zoom == 1.0 else sp.get_scaled_image(zoom)
+			disp.blit(img, (r.x - ox_i, r.y - oy_i) if zoom == 1.0 else img.get_rect(center=((r.centerx - ox) * zoom, (r.centery - oy) * zoom)))
+
+		# 4. Main y-sorted layer (objects, patches, player, NPCs)
+		main_visible = [
+			sp for sp in main_list
+			if sp.rect.right >= ox and sp.rect.left <= view_right and sp.rect.bottom >= oy and sp.rect.top <= view_bottom
+		]
+		main_visible.sort(key=lambda sp: sp.y_sort)
+
+		scaled_shadow = self.shadow_cache.get(zoom)
+		scaled_notice = self.notice_cache.get(zoom)
+
+		for sp in main_visible:
+			r = sp.rect
+			self.rendered_sprite_count += 1
+			img = sp.image if zoom == 1.0 else sp.get_scaled_image(zoom)
+			if zoom == 1.0:
+				dx = r.x - ox_i
+				dy = r.y - oy_i
+			else:
+				sr = img.get_rect(center=((r.centerx - ox) * zoom, (r.centery - oy) * zoom))
+				dx, dy = sr.x, sr.y
+
+			if isinstance(sp, Entity):
+				if scaled_shadow is None:
+					sz = (int(self.shadow_surf.get_width() * zoom), int(self.shadow_surf.get_height() * zoom))
+					scaled_shadow = self.shadow_surf if zoom == 1.0 else pygame.transform.scale(self.shadow_surf, sz)
+					self.shadow_cache[zoom] = scaled_shadow
+				disp.blit(scaled_shadow, (dx + shadow_off_x, dy + shadow_off_y))
+
+			disp.blit(img, (dx, dy))
+
+			if sp is player and player.noticed:
+				if scaled_notice is None:
+					sz = (int(self.notice_surf.get_width() * zoom), int(self.notice_surf.get_height() * zoom))
+					scaled_notice = self.notice_surf if zoom == 1.0 else pygame.transform.scale(self.notice_surf, sz)
+					self.notice_cache[zoom] = scaled_notice
+				disp.blit(scaled_notice, scaled_notice.get_rect(midbottom=(dx + img.get_width() // 2, dy)))
+
+		# 5. Top layer (canopies/roofs)
+		for sp in top_list:
+			r = sp.rect
+			if r.right < ox or r.left > view_right or r.bottom < oy or r.top > view_bottom:
+				continue
+			self.rendered_sprite_count += 1
+			img = sp.image if zoom == 1.0 else sp.get_scaled_image(zoom)
+			disp.blit(img, (r.x - ox_i, r.y - oy_i) if zoom == 1.0 else img.get_rect(center=((r.centerx - ox) * zoom, (r.centery - oy) * zoom)))
 
 class BattleSprites(pygame.sprite.Group):
 	@global_profiler.profile_func()
