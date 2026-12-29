@@ -19,7 +19,7 @@ from ui import JoyPad
 from support import *
 from debug import debug, global_profiler
 from monster import Monster
-from android_lifecycle import LifecycleManager, is_back_event, is_edge_touch
+from android_lifecycle import LifecycleManager, is_back_event, is_edge_touch, open_url
 import json
 import os
 
@@ -107,6 +107,14 @@ class Game:
 		self.joypad = JoyPad(self.fonts['big'], control_mode=self.game_settings['control_mode'])
 		self._menu_anim = 0.0
 		self._menu_buttons = {}
+		self._social_icons = {}
+		for _k in ('itch', 'github'):
+			try:
+				_s = pygame.image.load(join(BASE_DIR, 'assets', 'social', f'{_k}.png')).convert_alpha()
+				_s = pygame.transform.scale(_s, (48, 48))
+				self._social_icons[_k] = to_fast_colorkey(_s)
+			except Exception:
+				pass
 		self._dim_menu = pygame.Surface((WINDOW_WIDTH, WINDOW_HEIGHT), pygame.SRCALPHA, 32).convert_alpha()
 		self._dim_menu.fill((12, 34, 28, 195))
 		self._dim_settings = pygame.Surface((WINDOW_WIDTH, WINDOW_HEIGHT), pygame.SRCALPHA, 32).convert_alpha()
@@ -337,6 +345,16 @@ class Game:
 		self._draw_rpg_panel_btn("PLAY", pygame.Rect(cx - bw // 2, y0, bw, bh), bg='#276B53', border='#F7D26A')
 		self._draw_rpg_panel_btn("SETTINGS", pygame.Rect(cx - bw // 2, y0 + gap, bw, bh), bg='#203F4B', border='#9AD1D4')
 		self._draw_rpg_panel_btn("QUIT", pygame.Rect(cx - bw // 2, y0 + gap * 2, bw, bh), bg='#5A2727', border='#E89A90')
+
+		# Bespoke pixel-art itch.io & GitHub cross-promo badges (bottom corners)
+		if 'itch' in self._social_icons:
+			_ir = self._social_icons['itch'].get_rect(bottomleft=(26, WINDOW_HEIGHT - 22))
+			self.display_surface.blit(self._social_icons['itch'], _ir)
+			self._menu_buttons['__ITCH__'] = _ir.inflate(12, 12)
+		if 'github' in self._social_icons:
+			_gr = self._social_icons['github'].get_rect(bottomright=(WINDOW_WIDTH - 26, WINDOW_HEIGHT - 22))
+			self.display_surface.blit(self._social_icons['github'], _gr)
+			self._menu_buttons['__GITHUB__'] = _gr.inflate(12, 12)
 
 	def _draw_settings_menu(self):
 		self.all_sprites.draw(self.player)
@@ -583,6 +601,10 @@ class Game:
 						self.screen_state = 'SETTINGS'
 					elif label == 'QUIT':
 						self._clean_exit()
+					elif label == '__ITCH__':
+						open_url('https://shivamkr12.itch.io/')
+					elif label == '__GITHUB__':
+						open_url('https://github.com/ShivamKR12/Pokemon-Android')
 				elif self.screen_state == 'SETTINGS':
 					if label.startswith('CONTROLS:'):
 						nxt = 'dpad' if self.game_settings['control_mode'] == 'joystick' else 'joystick'
@@ -611,6 +633,10 @@ class Game:
 						self.joypad.release_all()
 					elif label == 'QUIT':
 						self._clean_exit()
+					elif label == '__ITCH__':
+						open_url('https://shivamkr12.itch.io/')
+					elif label == '__GITHUB__':
+						open_url('https://github.com/ShivamKR12/Pokemon-Android')
 				return True
 		return False
 
