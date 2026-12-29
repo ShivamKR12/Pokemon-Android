@@ -107,12 +107,13 @@ class Game:
 		self.joypad = JoyPad(self.fonts['big'], control_mode=self.game_settings['control_mode'])
 		self._menu_anim = 0.0
 		self._menu_buttons = {}
-		self._dim_menu = pygame.Surface((WINDOW_WIDTH, WINDOW_HEIGHT), pygame.SRCALPHA, 32)
+		self._dim_menu = pygame.Surface((WINDOW_WIDTH, WINDOW_HEIGHT), pygame.SRCALPHA, 32).convert_alpha()
 		self._dim_menu.fill((12, 34, 28, 195))
-		self._dim_settings = pygame.Surface((WINDOW_WIDTH, WINDOW_HEIGHT), pygame.SRCALPHA, 32)
+		self._dim_settings = pygame.Surface((WINDOW_WIDTH, WINDOW_HEIGHT), pygame.SRCALPHA, 32).convert_alpha()
 		self._dim_settings.fill((12, 30, 26, 215))
-		self._dim_pause = pygame.Surface((WINDOW_WIDTH, WINDOW_HEIGHT), pygame.SRCALPHA, 32)
+		self._dim_pause = pygame.Surface((WINDOW_WIDTH, WINDOW_HEIGHT), pygame.SRCALPHA, 32).convert_alpha()
 		self._dim_pause.fill((10, 24, 20, 205))
+		print(f"[SURF] driver={pygame.display.get_driver()} bits={self.display_surface.get_bitsize()} masks={self.display_surface.get_masks()} flags={self.display_surface.get_flags()}")
 		self._perf_timer = 0
 		self._perf_frames = 0
 		self._perf_upd = 0.0

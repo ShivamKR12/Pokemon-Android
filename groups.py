@@ -36,6 +36,7 @@ class AllSprites(pygame.sprite.Group):
 		# Spatial index & chunked terrain background
 		self._buckets = {}       # (bx, by) -> {'water': [], 'bg': [], 'main': [], 'top': []}
 		self._sprite_keys = {}   # sprite -> list of (bx, by, layer_name)
+		self._pending = []       # sprites added before rect/z were assigned in __init__
 		self._dynamic = []       # Entity sprites (Player + NPCs)
 		self._bg_chunks = []     # list of (rect, surface) for terrain chunks
 
@@ -46,6 +47,7 @@ class AllSprites(pygame.sprite.Group):
 		super().empty()
 		self._buckets.clear()
 		self._sprite_keys.clear()
+		self._pending.clear()
 		self._dynamic.clear()
 		self._bg_chunks = []
 
@@ -58,8 +60,7 @@ class AllSprites(pygame.sprite.Group):
 			return 'main'
 		return 'top'
 
-	def add_internal(self, sprite, layer=None):
-		super().add_internal(sprite, layer)
+	def _index_sprite(self, sprite):
 		if isinstance(sprite, Entity):
 			if sprite not in self._dynamic:
 				self._dynamic.append(sprite)
@@ -81,8 +82,29 @@ class AllSprites(pygame.sprite.Group):
 				keys.append((bx, by, lname))
 		self._sprite_keys[sprite] = keys
 
+	def _flush_pending(self):
+		if not self._pending:
+			return
+		still_pending = []
+		for sprite in self._pending:
+			if sprite not in self._sprite_keys and sprite not in self._dynamic:
+				if getattr(sprite, 'rect', None) is not None and hasattr(sprite, 'z'):
+					self._index_sprite(sprite)
+				else:
+					still_pending.append(sprite)
+		self._pending = still_pending
+
+	def add_internal(self, sprite, layer=None):
+		super().add_internal(sprite, layer)
+		if getattr(sprite, 'rect', None) is not None and hasattr(sprite, 'z'):
+			self._index_sprite(sprite)
+		else:
+			self._pending.append(sprite)
+
 	def remove_internal(self, sprite):
 		super().remove_internal(sprite)
+		if sprite in self._pending:
+			self._pending.remove(sprite)
 		if sprite in self._dynamic:
 			self._dynamic.remove(sprite)
 			return
@@ -106,6 +128,7 @@ class AllSprites(pygame.sprite.Group):
 
 	def update_visible(self, delta_time, input_state, player):
 		"""Update dynamic entities and only visible animated tiles."""
+		self._flush_pending()
 		for entity in self._dynamic:
 			entity.update(delta_time, input_state)
 		ox = player.rect.centerx - WINDOW_WIDTH * 0.5 / self.zoom
@@ -126,6 +149,7 @@ class AllSprites(pygame.sprite.Group):
 								sp.animate(delta_time)
 
 	def draw(self, player):
+		self._flush_pending()
 		self.rendered_sprite_count = 0
 		zoom = self.zoom
 		ox = player.rect.centerx - WINDOW_WIDTH * 0.5 / zoom
