@@ -194,9 +194,9 @@ class Game:
 		self.bg_frames = import_folder_dict('graphics', 'backgrounds')
 		self.start_animation_frames = import_folder('graphics', 'other', 'star animation')
 
-		# scale battle backgrounds
+		# scale battle backgrounds (opaque .convert() for <1ms blit!)
 		for key, surf in self.bg_frames.items():
-			self.bg_frames[key] = pygame.transform.scale(surf, (WINDOW_WIDTH, WINDOW_HEIGHT))
+			self.bg_frames[key] = pygame.transform.scale(surf, (WINDOW_WIDTH, WINDOW_HEIGHT)).convert()
 
 		# Pre-scale battle UI (avoid pygame-ce-only transform.scale_by)
 		self.monster_frames['scaled_ui'] = {key: surf.copy() for key, surf in self.monster_frames['ui'].items()}
@@ -240,12 +240,13 @@ class Game:
 			side = coast_obj.properties['side']
 			AnimatedSprite((coast_obj.x, coast_obj.y), self.overworld_frames['coast'][terrain_type][side], self.all_sprites, WORLD_LAYERS['bg'])
 		
-		# objects 
+		# objects (convert pytmx SRCALPHA tile images to RLE colorkey for ~100x faster ARM64 blits)
 		for map_object in tmx_map.get_layer_by_name('Objects'):
+			obj_img = to_fast_colorkey(map_object.image)
 			if map_object.name == 'top':
-				Sprite((map_object.x, map_object.y), map_object.image, self.all_sprites, WORLD_LAYERS['top'])
+				Sprite((map_object.x, map_object.y), obj_img, self.all_sprites, WORLD_LAYERS['top'])
 			else:
-				CollidableSprite((map_object.x, map_object.y), map_object.image, (self.all_sprites, self.collision_sprites))
+				CollidableSprite((map_object.x, map_object.y), obj_img, (self.all_sprites, self.collision_sprites))
 
 		# transition objects
 		for transition_obj in tmx_map.get_layer_by_name('Transition'):
@@ -257,7 +258,7 @@ class Game:
 
 		# grass patches 
 		for monster_patch in tmx_map.get_layer_by_name('Monsters'):
-			MonsterPatchSprite((monster_patch.x, monster_patch.y), monster_patch.image, (self.all_sprites, self.monster_sprites), monster_patch.properties['biome'], monster_patch.properties['monsters'], monster_patch.properties['level'])
+			MonsterPatchSprite((monster_patch.x, monster_patch.y), to_fast_colorkey(monster_patch.image), (self.all_sprites, self.monster_sprites), monster_patch.properties['biome'], monster_patch.properties['monsters'], monster_patch.properties['level'])
 
 		# entities 
 		for entity_obj in tmx_map.get_layer_by_name('Entities'):
@@ -757,6 +758,7 @@ class Game:
 			with global_profiler.measure("Game_Draw"):
 				if not self.battle:
 					self.all_sprites.draw(self.player)
+			_t1b = pygame.time.get_ticks()
 			
 			# overlays
 			with global_profiler.measure("Overlays"):
@@ -788,14 +790,15 @@ class Game:
 
 			self._perf_frames += 1
 			self._perf_upd += (_t1 - _t0)
-			self._perf_draw += (_t2 - _t1)
+			self._perf_world = getattr(self, '_perf_world', 0.0) + (_t1b - _t1)
+			self._perf_draw += (_t2 - _t1b)
 			self._perf_flip += (_t3 - _t2)
 			if _t3 - self._perf_timer >= 2000:
 				n = max(1, self._perf_frames)
-				print(f"[PERF] fps={self.clock.get_fps():.1f} upd={self._perf_upd/n:.1f}ms draw={self._perf_draw/n:.1f}ms flip={self._perf_flip/n:.1f}ms spr={self.all_sprites.rendered_sprite_count}")
+				print(f"[PERF] fps={self.clock.get_fps():.1f} upd={self._perf_upd/n:.1f}ms world={self._perf_world/n:.1f}ms ovl={self._perf_draw/n:.1f}ms flip={self._perf_flip/n:.1f}ms spr={self.all_sprites.rendered_sprite_count}")
 				self._perf_timer = _t3
 				self._perf_frames = 0
-				self._perf_upd = self._perf_draw = self._perf_flip = 0.0
+				self._perf_upd = self._perf_world = self._perf_draw = self._perf_flip = 0.0
 
 
 if __name__ == '__main__':

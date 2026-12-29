@@ -7,15 +7,35 @@ from debug import global_profiler
 
 BASE_DIR = dirname(abspath(__file__))
 
+_FAST_CK_CACHE = {}
+
+def to_fast_colorkey(surf, key=(254, 0, 253)):
+	"""
+	Convert a pixel-art SRCALPHA surface to a display-matched opaque colorkey
+	surface with RLEACCEL. Avoids SDL2/pygame-ce's slow ARM64 software
+	per-pixel alpha blitter (~200x slower per pixel on SM-A176B!).
+	"""
+	cached = _FAST_CK_CACHE.get(id(surf))
+	if cached is not None:
+		return cached
+	if surf.get_colorkey() is not None and not (surf.get_flags() & pygame.SRCALPHA):
+		return surf
+	out = pygame.Surface(surf.get_size()).convert()
+	out.fill(key)
+	out.set_colorkey(key, pygame.RLEACCEL)
+	out.blit(surf, (0, 0))
+	_FAST_CK_CACHE[id(surf)] = out
+	return out
+
 @global_profiler.profile_func()
 def get_absolute_path(*path): return join(BASE_DIR, *path)
 
 # import functions
 @global_profiler.profile_func()
-def import_image(*path, alpha = True, format = 'png'):
+def import_image(*path, alpha = True, format = 'png', fast_ck = True):
 	full_path = get_absolute_path(*path) + f'.{format}'
 	surf = pygame.image.load(full_path).convert_alpha() if alpha else pygame.image.load(full_path).convert()
-	return surf
+	return to_fast_colorkey(surf) if (alpha and fast_ck) else surf
 
 @global_profiler.profile_func()
 def import_folder(*path):
@@ -25,7 +45,7 @@ def import_folder(*path):
 		for image_name in sorted(image_names, key = lambda name: int(name.split('.')[0])):
 			full_path = join(folder_path, image_name)
 			surf = pygame.image.load(full_path).convert_alpha()
-			frames.append(surf)
+			frames.append(to_fast_colorkey(surf))
 	return frames
 
 @global_profiler.profile_func()
@@ -36,7 +56,7 @@ def import_folder_dict(*path):
 		for image_name in image_names:
 			full_path = join(folder_path, image_name)
 			surf = pygame.image.load(full_path).convert_alpha()
-			frames[image_name.split('.')[0]] = surf
+			frames[image_name.split('.')[0]] = to_fast_colorkey(surf)
 	return frames
 
 @global_profiler.profile_func()
@@ -61,7 +81,7 @@ def import_tilemap(cols, rows, *path):
 			cutout_rect = pygame.Rect(col * cell_width, row * cell_height, cell_width, cell_height)
 			cutout_surf = pygame.Surface((cell_width, cell_height)).convert()
 			cutout_surf.fill('green')
-			cutout_surf.set_colorkey('green')
+			cutout_surf.set_colorkey('green', pygame.RLEACCEL)
 			cutout_surf.blit(surf, (0,0), cutout_rect)
 			frames[(col, row)] = cutout_surf
 	return frames

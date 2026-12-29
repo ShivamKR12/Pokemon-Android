@@ -23,7 +23,7 @@ class AllSprites(pygame.sprite.Group):
 		self.offset = vector()
 		self.zoom = zoom
 		
-		self.shadow_surf = import_image('graphics', 'other', 'shadow')
+		self.shadow_surf = import_image('graphics', 'other', 'shadow', fast_ck=False)
 		self.notice_surf = import_image('graphics', 'ui', 'notice')
 		
 		self.camera_rect = self.display_surface.get_rect()
