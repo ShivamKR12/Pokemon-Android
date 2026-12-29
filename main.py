@@ -81,7 +81,7 @@ class Game:
 		# unified input
 		self.input_state = {
 			'up': False, 'down': False, 'left': False, 'right': False,
-			'A': False, 'B': False, 'start': False, 'escape': False
+			'A': False, 'B': False, 'start': False, 'escape': False, 'pause': False
 		}
 		self.just_pressed = self.input_state.copy()
 
