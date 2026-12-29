@@ -645,13 +645,17 @@ class Game:
 					continue
 
 				# In active gameplay: route Dex touch drags/close first when Dex is open
-				if self.index_open and event.type in (pygame.FINGERDOWN, pygame.FINGERMOTION, pygame.FINGERUP):
-					dex_res = self.monster_index.handle_touch(event)
-					if dex_res == 'close':
+				if self.index_open:
+					if is_back_event(event):
 						self._close_dex()
 						continue
-					if dex_res == 'consumed':
-						continue
+					if event.type in (pygame.FINGERDOWN, pygame.FINGERMOTION, pygame.FINGERUP):
+						dex_res = self.monster_index.handle_touch(event)
+						if dex_res == 'close':
+							self._close_dex()
+							continue
+						if dex_res == 'consumed':
+							continue
 
 				if event.type in (pygame.FINGERDOWN, pygame.FINGERMOTION, pygame.FINGERUP):
 					self.joypad.process_input(event)
