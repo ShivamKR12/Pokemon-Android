@@ -1,6 +1,6 @@
 from settings import *
-from support import draw_bar
-from game_data import MONSTER_DATA, ATTACK_DATA
+from support import draw_bar, get_shiny_icon, get_shiny_monster_frames
+from game_data import MONSTER_DATA, ATTACK_DATA, BADGE_ORDER, BADGE_DATA
 from debug import global_profiler
 
 
@@ -12,13 +12,16 @@ def _move_rect(rect, **kwargs):
 
 class MonsterIndex:
     @global_profiler.profile_func()
-    def __init__(self, monsters, fonts, monster_frames):
+    def __init__(self, monsters, fonts, monster_frames, badge_surfs=None, get_badges=None):
         self.display_surface = pygame.display.get_surface()
         self.fonts = fonts
         self.monsters = monsters
         self.frame_index = 0
+        self.badge_surfs = badge_surfs or {}
+        self.get_badges = get_badges or (lambda: set())
 
         self.icon_frames = monster_frames['icons']
+        self.monster_frames_all = monster_frames
         self.monster_frames = monster_frames['monsters']
         self.ui_frames = monster_frames['ui']
 
@@ -214,11 +217,13 @@ class MonsterIndex:
 
             pygame.draw.rect(self.display_surface, bg_color, item_rect)
 
-            icon_surf = self.icon_frames[monster.name]
+            icon_surf = get_shiny_icon(self.monster_frames_all, monster.name) if getattr(monster, 'is_shiny', False) else self.icon_frames[monster.name]
             icon_rect = icon_surf.get_rect(center=(item_rect.left + 38, item_rect.centery))
             self.display_surface.blit(icon_surf, icon_rect)
 
-            text_surf = self.fonts['regular'].render(monster.name, False, text_color)
+            label_txt = monster.display_name if hasattr(monster, 'display_name') else monster.name
+            label_col = COLORS['gold'] if (self.selected_index == index or getattr(monster, 'is_shiny', False)) else text_color
+            text_surf = self.fonts['regular'].render(label_txt, False, label_col)
             text_rect = text_surf.get_rect(midleft=(item_rect.left + 76, item_rect.centery))
             self.display_surface.blit(text_surf, text_rect)
 
@@ -271,12 +276,14 @@ class MonsterIndex:
         pygame.draw.rect(self.display_surface, COLORS[monster.element], monster_display_rect, 0, 0, 0, 12)
 
         self.frame_index += ANIMATION_SPEED * dt
-        frames = self.monster_frames[monster.name]['idle']
+        is_shiny = bool(getattr(monster, 'is_shiny', False))
+        frames = (get_shiny_monster_frames(self.monster_frames_all, monster.name) if is_shiny else self.monster_frames[monster.name])['idle']
         monster_surf = frames[int(self.frame_index) % len(frames)]
         monster_rect = monster_surf.get_rect(center=monster_display_rect.center)
         self.display_surface.blit(monster_surf, monster_rect)
 
-        name_surf = self.fonts['bold'].render(monster.name, False, COLORS['white'])
+        name_label = monster.display_name if hasattr(monster, 'display_name') else monster.name
+        name_surf = self.fonts['bold'].render(name_label, False, COLORS['gold'] if is_shiny else COLORS['white'])
         self.display_surface.blit(name_surf, monster_display_rect.topleft + vector(12, 10))
 
         level_surf = self.fonts['regular'].render(f'Lvl: {monster.level}', False, COLORS['white'])
@@ -350,6 +357,24 @@ class MonsterIndex:
         hint = "Drag list to scroll • Tap to swap" if self.selected_index is None else "Tap another to swap • B cancel"
         h_surf = self.hint_font.render(hint, True, (190, 200, 195))
         self.display_surface.blit(h_surf, h_surf.get_rect(bottomright=(main_panel_rect.right - 12, main_panel_rect.bottom - 8)))
+
+        # Crisp Badge Case strip along top of the Dex card (Leaf, Wave, Ember, Golden!)
+        earned = self.get_badges()
+        badge_x0 = self.close_rect.left - 18 - len(BADGE_ORDER) * 38
+        badge_y = self.main_rect.top + 10
+        for i, bid in enumerate(BADGE_ORDER):
+            slot = pygame.Rect(badge_x0 + i * 38, badge_y, 34, 34)
+            pygame.draw.rect(self.display_surface, (20, 34, 30), slot, 0, 8)
+            pygame.draw.rect(self.display_surface, '#E8C15A' if bid in earned else (70, 84, 78), slot, 2, 8)
+            bsurf = self.badge_surfs.get(bid)
+            if bsurf is not None:
+                small = pygame.transform.scale(bsurf, (26, 26))
+                if bid not in earned:
+                    dim = small.copy()
+                    dim.set_alpha(55)
+                    self.display_surface.blit(dim, dim.get_rect(center=slot.center))
+                else:
+                    self.display_surface.blit(small, small.get_rect(center=slot.center))
 
         # Crisp top-right Close (X) button
         pygame.draw.circle(self.display_surface, (30, 34, 34), self.close_rect.center, self.close_rect.width // 2)

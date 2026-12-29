@@ -66,14 +66,25 @@ class Entity(AnimatedSprite):
 
 class Character(Entity):
 	@global_profiler.profile_func()
-	def __init__(self, position, animation_frames, groups, facing_direction, character_data, player, create_dialog, collision_sprites, notice_radius, is_nurse, notice_sound):
+	def __init__(self, position, animation_frames, groups, facing_direction, character_data, player, create_dialog, collision_sprites, notice_radius, is_nurse, notice_sound, character_id=''):
 		super().__init__(position, animation_frames, groups, facing_direction)
+		self.character_id = character_id
 		self.character_data = character_data
 		self.player = player
 		self.create_dialog = create_dialog
 		self.collision_rects = [sprite.rect for sprite in collision_sprites if sprite is not self]
 		self.is_nurse = is_nurse
-		self.monsters = {i: Monster(name, lvl) for i, (name, lvl) in character_data['monsters'].items()} if 'monsters' in character_data else None
+		self.is_npc = bool(character_data.get('is_npc', False)) or is_nurse
+		if 'monsters' in character_data and character_data['monsters']:
+			built = {}
+			for i, entry in character_data['monsters'].items():
+				if len(entry) >= 3:
+					built[i] = Monster(entry[0], entry[1], is_shiny=entry[2])
+				else:
+					built[i] = Monster(entry[0], entry[1])
+			self.monsters = built
+		else:
+			self.monsters = None
 
 		# movement 
 		self.has_moved = False
@@ -100,6 +111,8 @@ class Character(Entity):
 
 	@global_profiler.profile_func()
 	def raycast(self):
+		if self.is_npc or self.character_data.get('defeated', False):
+			return
 		# check for player
 		if check_connections(self.notice_radius, self, self.player) and self.has_los() and not self.has_moved and not self.has_noticed:
 			self.player.block()

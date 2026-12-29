@@ -2,7 +2,7 @@ from settings import *
 from sprites import *
 from groups import BattleSprites
 from game_data import ATTACK_DATA
-from support import draw_bar
+from support import draw_bar, get_shiny_monster_frames
 from timer import Timer # type: ignore
 from random import choice
 from itertools import chain
@@ -18,7 +18,7 @@ def _move_rect(rect, **kwargs):
 class Battle:
 	# main
 	@global_profiler.profile_func()
-	def __init__(self, player_monsters, opponent_monsters, monster_frames, bg_surf, fonts, end_battle, opponent_character, sounds, get_input_state):
+	def __init__(self, player_monsters, opponent_monsters, monster_frames, bg_surf, fonts, end_battle, opponent_character, sounds, get_input_state, on_catch=None):
 		# general
 		self.display_surface = pygame.display.get_surface()
 		self.bg_surf = bg_surf
@@ -30,7 +30,9 @@ class Battle:
 		self.end_battle = end_battle
 		self.opponent_character = opponent_character
 		self.sounds = sounds
+		self.on_catch = on_catch
 		self.scale = 1.0
+		self._shiny_played = False
 
 		# timers 
 		self.timers = {
@@ -78,16 +80,25 @@ class Battle:
 
 	@global_profiler.profile_func()
 	def create_monster(self, monster_object, monster_id, position_index, entity_type):
-		# flip frames
+		# flip frames (swap in hue-shifted shiny palette when monster is shiny!)
 		monster_object.paused = False
+		is_shiny = bool(getattr(monster_object, 'is_shiny', False))
+		base_frames = get_shiny_monster_frames(self.monster_frames, monster_object.name) if is_shiny else self.monster_frames['monsters'][monster_object.name]
+		if is_shiny and not self._shiny_played and 'pearl' in self.sounds:
+			self._shiny_played = True
+			try:
+				self.sounds['pearl'].play()
+			except Exception:
+				pass
+
 		if entity_type == 'player':
-			animation_frames = {state: [pygame.transform.flip(frame, True, False) for frame in frame_list] for state, frame_list in self.monster_frames['monsters'][monster_object.name].items()}
+			animation_frames = {state: [pygame.transform.flip(frame, True, False) for frame in frame_list] for state, frame_list in base_frames.items()}
 			outline_frames = {state: [pygame.transform.flip(frame, True, False) for frame in frame_list] for state, frame_list in self.monster_frames['outlines'][monster_object.name].items()}
 			position = list(BATTLE_POSITIONS['left'].values())[position_index]
 			groups = (self.battle_sprites, self.player_sprites)
 		else:
 			# original frames
-			animation_frames = self.monster_frames['monsters'][monster_object.name]
+			animation_frames = base_frames
 			outline_frames = self.monster_frames['outlines'][monster_object.name]
 			position = list(BATTLE_POSITIONS['right'].values())[position_index]
 			groups = (self.battle_sprites, self.opponent_sprites)
@@ -161,6 +172,8 @@ class Battle:
 						# catch
 						if not self.opponent_character and monster_sprite.monster.health < monster_sprite.monster.get_stat('max_health') * 0.9:
 							self.monster_data['player'][len(self.monster_data['player'])] = monster_sprite.monster
+							if self.on_catch:
+								self.on_catch(monster_sprite.monster)
 							monster_sprite.delayed_kill(None)
 							self.update_all_monsters('resume')
 						else:

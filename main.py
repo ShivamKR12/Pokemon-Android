@@ -20,6 +20,11 @@ from support import *
 from debug import debug, global_profiler
 from monster import Monster
 from android_lifecycle import LifecycleManager, is_back_event, is_edge_touch, open_url
+from save_system import save_game, load_game, has_save, delete_save
+from story import (
+	EXTRA_NPCS, ARENA_WALLS, build_dialog_nodes, roll_wild_monsters,
+	main_badge_count, draw_badge_banner, draw_ending_screen,
+)
 import json
 import os
 
@@ -33,6 +38,26 @@ class Game:
 		pygame.init()
 		self.display_surface = pygame.display.set_mode((WINDOW_WIDTH, WINDOW_HEIGHT), pygame.SCALED | pygame.FULLSCREEN)
 		self.clock = pygame.time.Clock()
+
+		# Immediate seamless #FFFFFF boot splash (matches graphics/presplash.png)
+		# so the user NEVER sees a black frame between Android splash and Main Menu!
+		self._boot_icon = None
+		try:
+			_raw_icon = pygame.image.load(join(BASE_DIR, 'graphics', 'icons', 'player.png')).convert_alpha()
+			_target_h = int(WINDOW_HEIGHT * 0.42)
+			_scale = _target_h / max(1, _raw_icon.get_height())
+			_iw = max(1, int(_raw_icon.get_width() * _scale))
+			_ih = max(1, int(_raw_icon.get_height() * _scale))
+			self._boot_icon = pygame.transform.scale(_raw_icon, (_iw, _ih))
+		except Exception:
+			pass
+		self._boot_font = None
+		try:
+			self._boot_font = pygame.font.Font(None, 22)
+		except Exception:
+			pass
+		self._draw_boot_splash(0.05, 'Starting...')
+
 		self.lifecycle = LifecycleManager(
 			has_audio=True,
 			on_pause=lambda: global_profiler.save_report(directory = BASE_DIR),
@@ -43,20 +68,23 @@ class Game:
 		self.dialog_cooldown = Timer(500)
 		self.encounter_timer = Timer(2000, func = self.monster_encounter)
 
-		# player monsters 
-		self.player_monsters = {
-			0: Monster('Ivieron', 32),
-			1: Monster('Atrox', 15),
-			2: Monster('Cindrill', 16),
-			3: Monster('Atrox', 10),
-			4: Monster('Sparchu', 11),
-			5: Monster('Gulfin', 9),
-			6: Monster('Jacana', 10),
-		}
+		# story & progression state
+		self.badges = set()
+		self.defeated_trainers = set()
+		self.story_flags = {'starter_chosen': False, 'game_cleared': False, 'shiny_charm': False, 'collector_done': False}
+		self.stats = {'battles_won': 0, 'monsters_caught': 0, 'shinies_caught': 0}
+		self.current_map_name = 'world'
+		self._pending_badge_banner = None
+		self._badge_banner_at = 0
+		self._ending_btn_rect = None
+		self._ending_scroll = 0.0
+		self._has_save = has_save()
+		self._pressed_btn = None
 
-		# randomize xp
-		for monster in self.player_monsters.values():
-			monster.xp += randint(0,monster.level * 100)
+		# player monsters (New Game resets to starter choice inside house.tmx)
+		self.player_monsters = {
+			0: Monster('Sparchu', 8),
+		}
 		self.test_monsters = {
 			0: Monster('Finsta', 15),
 			1: Monster('Pouch', 13),
@@ -89,17 +117,24 @@ class Game:
 		self.settings_path = join(os.path.expanduser("~"), ".pokemon_rpg_settings.json")
 		self.game_settings = self._load_settings()
 
-		# initial setup
+		# initial setup (world.tmx only; interiors lazy-load on doorway entry!)
+		self._tmx_paths = {}
+		self._tmx_lru = []
+		self.tmx_maps = {}
 		self.import_assets()
-		self.setup(self.tmx_maps['world'], 'house')
+		self._draw_boot_splash(0.90, 'Building world...')
+		self.setup(self._get_tmx('world'), 'house', map_name='world')
 		if self.game_settings['audio_enabled']:
 			self.audio['overworld'].play(-1)
 
-		# overlays & top-level screen state ('MENU', 'SETTINGS', 'PLAYING', 'PAUSED')
+		# overlays & top-level screen state ('MENU', 'SETTINGS', 'PLAYING', 'PAUSED', 'ENDING')
 		self.screen_state = 'MENU'
 		self._settings_return_state = 'MENU'
 		self.dialog_tree = None
-		self.monster_index = MonsterIndex(self.player_monsters, self.fonts, self.monster_frames)
+		self.monster_index = MonsterIndex(
+			self.player_monsters, self.fonts, self.monster_frames,
+			badge_surfs=self.badge_surfs, get_badges=lambda: self.badges,
+		)
 		self.index_open = False
 		self.battle = None
 		self.evolution = None
@@ -121,6 +156,8 @@ class Game:
 		self._dim_settings.fill((12, 30, 26, 215))
 		self._dim_pause = pygame.Surface((WINDOW_WIDTH, WINDOW_HEIGHT), pygame.SRCALPHA, 32).convert_alpha()
 		self._dim_pause.fill((10, 24, 20, 205))
+		self._menu_backdrop_cache = {}
+		self._draw_boot_splash(1.0, 'Ready!')
 		print(f"[SURF] driver={pygame.display.get_driver()} bits={self.display_surface.get_bitsize()} masks={self.display_surface.get_masks()} flags={self.display_surface.get_flags()}")
 		self._perf_timer = 0
 		self._perf_frames = 0
@@ -161,16 +198,84 @@ class Game:
 			except Exception:
 				pass
 
+	def _draw_boot_splash(self, progress, status_text=''):
+		self.display_surface.fill((255, 255, 255))
+		cx, cy = WINDOW_WIDTH // 2, WINDOW_HEIGHT // 2
+		if self._boot_icon is not None:
+			self.display_surface.blit(self._boot_icon, self._boot_icon.get_rect(center=(cx, cy - 10)))
+
+		# Subtle emerald/gold loading bar near bottom of white screen
+		bw, bh = 320, 10
+		bx = cx - bw // 2
+		by = WINDOW_HEIGHT - 68
+		track = pygame.Rect(bx, by, bw, bh)
+		pygame.draw.rect(self.display_surface, (226, 234, 229), track, 0, 5)
+		fill_w = max(0, min(bw, int(bw * max(0.0, min(1.0, progress)))))
+		if fill_w > 0:
+			pygame.draw.rect(self.display_surface, (39, 107, 83), (bx, by, fill_w, bh), 0, 5)
+		pygame.draw.rect(self.display_surface, (206, 172, 86), track, 1, 5)
+
+		if status_text and self._boot_font is not None:
+			txt = self._boot_font.render(status_text, True, (110, 128, 120))
+			self.display_surface.blit(txt, txt.get_rect(center=(cx, by + 24)))
+
+		pygame.display.flip()
+		pygame.event.pump()
+
+	def _get_tmx(self, map_name):
+		if map_name in self.tmx_maps:
+			if map_name != 'world' and map_name in self._tmx_lru:
+				self._tmx_lru.remove(map_name)
+				self._tmx_lru.append(map_name)
+			return self.tmx_maps[map_name]
+		path = self._tmx_paths.get(map_name)
+		if not path:
+			raise KeyError(f"Unknown TMX map: {map_name}")
+		tmx_obj = load_tmx_map(path)
+		self.tmx_maps[map_name] = tmx_obj
+		if map_name != 'world':
+			self._tmx_lru.append(map_name)
+			while len(self._tmx_lru) > 2:
+				evict = self._tmx_lru.pop(0)
+				self.tmx_maps.pop(evict, None)
+		return tmx_obj
+
+	def _invalidate_menu_backdrop(self):
+		self._menu_backdrop_cache.clear()
+
+	def _get_menu_backdrop(self, mode):
+		cached = self._menu_backdrop_cache.get(mode)
+		if cached is not None:
+			return cached
+		# Render overworld + dim ONCE into an opaque display-matched snapshot!
+		self.display_surface.fill('black')
+		self.all_sprites.draw(self.player)
+		dim_surf = {
+			'MENU': self._dim_menu,
+			'SETTINGS': self._dim_settings,
+			'PAUSED': self._dim_pause,
+		}[mode]
+		self.display_surface.blit(dim_surf, (0, 0))
+		snap = self.display_surface.copy().convert()
+		self._menu_backdrop_cache[mode] = snap
+		return snap
+
 	@global_profiler.profile_func()
 	def import_assets(self):
-		self.tmx_maps = tmx_importer('data', 'maps')
+		self._draw_boot_splash(0.18, 'Loading world map...')
+		self._tmx_paths = tmx_map_paths('data', 'maps')
+		# Only load world.tmx at startup; interiors (house, hospital, hospital2,
+		# plant, water, fire, arena) lazy-load on doorway entry!
+		self.tmx_maps = {'world': load_tmx_map(self._tmx_paths['world'])}
 
+		self._draw_boot_splash(0.36, 'Loading tiles & characters...')
 		self.overworld_frames = {
 			'water': import_folder('graphics', 'tilesets', 'water'),
 			'coast': coast_importer(24, 12, 'graphics', 'tilesets', 'coast'),
 			'characters': all_character_import('graphics', 'characters')
 		}
 
+		self._draw_boot_splash(0.54, 'Loading monsters...')
 		self.monster_frames = {
 			'icons': import_folder_dict('graphics', 'icons'),
 			'monsters': monster_importer(4,2,'graphics', 'monsters'),
@@ -191,6 +296,7 @@ class Game:
 					white_surf.set_colorkey('black')
 					self.monster_frames['white'][monster][state].append(white_surf)
 
+		self._draw_boot_splash(0.72, 'Loading interface & effects...')
 		self.fonts = {
 			'dialog': pygame.font.Font(join(BASE_DIR, 'graphics', 'fonts', 'PixeloidSans.ttf'), 30),
 			'regular': pygame.font.Font(join(BASE_DIR, 'graphics', 'fonts', 'PixeloidSans.ttf'), 18),
@@ -202,6 +308,15 @@ class Game:
 		self.bg_frames = import_folder_dict('graphics', 'backgrounds')
 		self.start_animation_frames = import_folder('graphics', 'other', 'star animation')
 
+		# pixel-art gym badge sprites (keep convert_alpha for crisp scaling & dimming)
+		self.badge_surfs = {}
+		for bid, bdata in BADGE_DATA.items():
+			bp = join(BASE_DIR, 'graphics', 'badges', bdata['file'])
+			try:
+				self.badge_surfs[bid] = pygame.image.load(bp).convert_alpha()
+			except Exception as e:
+				print(f"[BADGE] Failed to load {bp}: {e}")
+
 		# scale battle backgrounds (opaque .convert() for <1ms blit!)
 		for key, surf in self.bg_frames.items():
 			self.bg_frames[key] = pygame.transform.scale(surf, (WINDOW_WIDTH, WINDOW_HEIGHT)).convert()
@@ -209,13 +324,15 @@ class Game:
 		# Pre-scale battle UI (avoid pygame-ce-only transform.scale_by)
 		self.monster_frames['scaled_ui'] = {key: surf.copy() for key, surf in self.monster_frames['ui'].items()}
 		self.monster_frames['scaled_icons'] = {key: surf.copy() for key, surf in self.monster_frames['icons'].items()}
-	
+
+		self._draw_boot_splash(0.84, 'Loading audio...')
 		self.audio = audio_importer('audio')
 
 	@global_profiler.profile_func()
-	def setup(self, tmx_map, player_start_pos):
-		# clear the map
-		for group in (self.all_sprites, self.collision_sprites, self.transition_sprites, self.character_sprites):
+	def setup(self, tmx_map, player_start_pos, map_name='world'):
+		self.current_map_name = map_name
+		# clear the map (including monster_sprites so interiors never trigger grass encounters!)
+		for group in (self.all_sprites, self.collision_sprites, self.transition_sprites, self.character_sprites, self.monster_sprites):
 			group.empty()
 
 		# chunked map terrain background (avoids allocating a giant 5504x5504 ~120MB surface!)
@@ -223,6 +340,8 @@ class Game:
 		chunk_px = chunk_tiles * TILE_SIZE
 		chunk_map = {}
 		for layer in ['Terrain', 'Terrain Top']:
+			if layer not in tmx_map.layernames:
+				continue
 			for x, y, tile_surf in tmx_map.get_layer_by_name(layer).tiles():
 				cx, cy = x // chunk_tiles, y // chunk_tiles
 				csurf = chunk_map.get((cx, cy))
@@ -237,62 +356,126 @@ class Game:
 		self.all_sprites.set_bg_chunks(bg_chunks)
 
 		# water 
-		for water_obj in tmx_map.get_layer_by_name('Water'):
-			for x in range(int(water_obj.x), int(water_obj.x + water_obj.width), TILE_SIZE):
-				for y in range(int(water_obj.y), int(water_obj.y + water_obj.height), TILE_SIZE):
-					AnimatedSprite((x,y), self.overworld_frames['water'], self.all_sprites, WORLD_LAYERS['water'])
+		if 'Water' in tmx_map.layernames:
+			for water_obj in tmx_map.get_layer_by_name('Water'):
+				for x in range(int(water_obj.x), int(water_obj.x + water_obj.width), TILE_SIZE):
+					for y in range(int(water_obj.y), int(water_obj.y + water_obj.height), TILE_SIZE):
+						AnimatedSprite((x,y), self.overworld_frames['water'], self.all_sprites, WORLD_LAYERS['water'])
 
 		# coast
-		for coast_obj in tmx_map.get_layer_by_name('Coast'):
-			terrain_type = coast_obj.properties['terrain']
-			side = coast_obj.properties['side']
-			AnimatedSprite((coast_obj.x, coast_obj.y), self.overworld_frames['coast'][terrain_type][side], self.all_sprites, WORLD_LAYERS['bg'])
+		if 'Coast' in tmx_map.layernames:
+			for coast_obj in tmx_map.get_layer_by_name('Coast'):
+				terrain_type = coast_obj.properties['terrain']
+				side = coast_obj.properties['side']
+				AnimatedSprite((coast_obj.x, coast_obj.y), self.overworld_frames['coast'][terrain_type][side], self.all_sprites, WORLD_LAYERS['bg'])
 		
 		# objects (convert pytmx SRCALPHA tile images to RLE colorkey for ~100x faster ARM64 blits)
-		for map_object in tmx_map.get_layer_by_name('Objects'):
-			obj_img = to_fast_colorkey(map_object.image)
-			if map_object.name == 'top':
-				Sprite((map_object.x, map_object.y), obj_img, self.all_sprites, WORLD_LAYERS['top'])
-			else:
-				CollidableSprite((map_object.x, map_object.y), obj_img, (self.all_sprites, self.collision_sprites))
+		if 'Objects' in tmx_map.layernames:
+			for map_object in tmx_map.get_layer_by_name('Objects'):
+				obj_img = to_fast_colorkey(map_object.image)
+				if map_object.name == 'top':
+					Sprite((map_object.x, map_object.y), obj_img, self.all_sprites, WORLD_LAYERS['top'])
+				else:
+					CollidableSprite((map_object.x, map_object.y), obj_img, (self.all_sprites, self.collision_sprites))
 
-		# transition objects
-		for transition_obj in tmx_map.get_layer_by_name('Transition'):
-			TransitionSprite((transition_obj.x, transition_obj.y), (transition_obj.width, transition_obj.height), (transition_obj.properties['target'], transition_obj.properties['pos']), self.transition_sprites)
+		# transition objects (repurpose arena exit -> world house!)
+		if 'Transition' in tmx_map.layernames:
+			for transition_obj in tmx_map.get_layer_by_name('Transition'):
+				target = ('world', 'house') if map_name == 'arena' else (transition_obj.properties['target'], transition_obj.properties['pos'])
+				TransitionSprite((transition_obj.x, transition_obj.y), (transition_obj.width, transition_obj.height), target, self.transition_sprites)
 
-		# collision objects 
-		for collision_obj in tmx_map.get_layer_by_name('Collisions'):
-			BorderSprite((collision_obj.x, collision_obj.y), pygame.Surface((collision_obj.width, collision_obj.height)), self.collision_sprites)
+		# collision objects (plus perimeter walls for arena.tmx which ships empty!)
+		if 'Collisions' in tmx_map.layernames:
+			for collision_obj in tmx_map.get_layer_by_name('Collisions'):
+				BorderSprite((collision_obj.x, collision_obj.y), pygame.Surface((collision_obj.width, collision_obj.height)), self.collision_sprites)
+		if map_name == 'arena':
+			for wx, wy, ww, wh in ARENA_WALLS:
+				BorderSprite((wx, wy), pygame.Surface((ww, wh)), self.collision_sprites)
 
 		# grass patches 
-		for monster_patch in tmx_map.get_layer_by_name('Monsters'):
-			MonsterPatchSprite((monster_patch.x, monster_patch.y), to_fast_colorkey(monster_patch.image), (self.all_sprites, self.monster_sprites), monster_patch.properties['biome'], monster_patch.properties['monsters'], monster_patch.properties['level'])
+		if 'Monsters' in tmx_map.layernames:
+			for monster_patch in tmx_map.get_layer_by_name('Monsters'):
+				MonsterPatchSprite((monster_patch.x, monster_patch.y), to_fast_colorkey(monster_patch.image), (self.all_sprites, self.monster_sprites), monster_patch.properties['biome'], monster_patch.properties['monsters'], monster_patch.properties['level'])
 
-		# entities 
+		# entities — spawn player first so NPCs always have a valid self.player ref
+		self.player = None
 		for entity_obj in tmx_map.get_layer_by_name('Entities'):
-			if entity_obj.name == 'Player':
-				if entity_obj.properties['pos'] == player_start_pos:
-					
+			if entity_obj.name == 'Player' and entity_obj.properties['pos'] == player_start_pos:
+				self.player = Player(
+					position = (entity_obj.x + entity_obj.width / 2, entity_obj.y - entity_obj.height / 2), 
+					animation_frames = self.overworld_frames['characters']['player'], 
+					groups = self.all_sprites,
+					facing_direction = entity_obj.properties['direction'], 
+					collision_sprites = self.collision_sprites)
+				break
+		if self.player is None:
+			for entity_obj in tmx_map.get_layer_by_name('Entities'):
+				if entity_obj.name == 'Player':
 					self.player = Player(
 						position = (entity_obj.x + entity_obj.width / 2, entity_obj.y - entity_obj.height / 2), 
 						animation_frames = self.overworld_frames['characters']['player'], 
 						groups = self.all_sprites,
 						facing_direction = entity_obj.properties['direction'], 
 						collision_sprites = self.collision_sprites)
-			
-			else:
+					break
+
+		# map characters (fix px sprite -> grass_boss; replace arena's copied trainers with Champion Vance!)
+		if map_name == 'arena':
+			champ_data = TRAINER_DATA['champion']
+			champ_data['defeated'] = ('champion' in self.defeated_trainers)
+			Character(
+				position = (705, 895),
+				animation_frames = self.overworld_frames['characters']['fire_boss'],
+				groups = (self.all_sprites, self.collision_sprites, self.character_sprites),
+				facing_direction = 'down',
+				character_data = champ_data,
+				player = self.player,
+				create_dialog = self.create_dialog,
+				collision_sprites = self.collision_sprites,
+				notice_radius = 260,
+				is_nurse = False,
+				notice_sound = self.audio['notice'],
+				character_id = 'champion')
+		else:
+			for entity_obj in tmx_map.get_layer_by_name('Entities'):
+				if entity_obj.name == 'Player':
+					continue
+				cid = entity_obj.properties['character_id']
+				graphic = 'grass_boss' if cid == 'px' else entity_obj.properties['graphic']
+				cdata = TRAINER_DATA[cid]
+				cdata['defeated'] = (cid in self.defeated_trainers)
 				Character(
 					position = (entity_obj.x + entity_obj.width / 2, entity_obj.y - entity_obj.height / 2), 
-					animation_frames = self.overworld_frames['characters'][entity_obj.properties['graphic']], 
+					animation_frames = self.overworld_frames['characters'][graphic], 
 					groups = (self.all_sprites, self.collision_sprites, self.character_sprites),
 					facing_direction = entity_obj.properties.get('direction', 'down'),
-					character_data = TRAINER_DATA[entity_obj.properties['character_id']],
+					character_data = cdata,
 					player = self.player,
 					create_dialog = self.create_dialog,
 					collision_sprites = self.collision_sprites,
 					notice_radius = entity_obj.properties.get('radius', 100),
-					is_nurse = entity_obj.properties['character_id'] == 'Nurse',
-					notice_sound = self.audio['notice'])
+					is_nurse = cid == 'Nurse',
+					notice_sound = self.audio['notice'],
+					character_id = cid)
+
+		# inject story NPCs (Prof. Alder, Arena Herald, Collector Mira, Wanderer Rhea)
+		for npc in EXTRA_NPCS.get(map_name, []):
+			cid = npc['character_id']
+			cdata = TRAINER_DATA[cid]
+			cdata['defeated'] = (cid in self.defeated_trainers)
+			Character(
+				position = npc['pos'],
+				animation_frames = self.overworld_frames['characters'][npc['graphic']],
+				groups = (self.all_sprites, self.collision_sprites, self.character_sprites),
+				facing_direction = npc['direction'],
+				character_data = cdata,
+				player = self.player,
+				create_dialog = self.create_dialog,
+				collision_sprites = self.collision_sprites,
+				notice_radius = npc['radius'],
+				is_nurse = False,
+				notice_sound = self.audio['notice'],
+				character_id = cid)
 
 	def input(self):
 		# overworld input (blocked while Dex, Dialog, Battle, or Evolution is open)
@@ -306,16 +489,12 @@ class Game:
 						character.can_rotate = False
 
 	def _draw_rpg_panel_btn(self, label, rect, bg='#1F3E36', border='#E8C15A', text_color='#FFFFFF'):
-		pygame.draw.rect(self.display_surface, bg, rect, 0, 12)
-		pygame.draw.rect(self.display_surface, border, rect, 3, 12)
-		surf = self.fonts['bold'].render(label, True, text_color)
-		self.display_surface.blit(surf, surf.get_rect(center=rect.center))
+		draw_tactile_btn(self.display_surface, rect, label, self.fonts['bold'], bg=bg, border=border, text_color=text_color, elevation=4, radius=12)
 		self._menu_buttons[label] = rect
 
 	def _draw_main_menu(self, dt):
-		# Live dimmed overworld behind the RPG title frame (unique Pokemon look!)
-		self.all_sprites.draw(self.player)
-		self.display_surface.blit(self._dim_menu, (0, 0))
+		# Cached opaque dimmed overworld snapshot (avoids redrawing whole map + SRCALPHA dim every frame!)
+		self.display_surface.blit(self._get_menu_backdrop('MENU'), (0, 0))
 
 		cx = WINDOW_WIDTH // 2
 		self._menu_anim += ANIMATION_SPEED * dt
@@ -337,14 +516,21 @@ class Game:
 		sub_surf = self.fonts['regular'].render("EXPLORE • COLLECT • BATTLE", True, '#CFE6D8')
 		self.display_surface.blit(sub_surf, sub_surf.get_rect(center=(cx, int(WINDOW_HEIGHT * 0.27))))
 
-		# RPG menu buttons
+		# RPG menu buttons (CONTINUE + NEW GAME when a save exists!)
 		self._menu_buttons.clear()
-		bw, bh = 250, 56
-		gap = 72
-		y0 = int(WINDOW_HEIGHT * 0.42)
-		self._draw_rpg_panel_btn("PLAY", pygame.Rect(cx - bw // 2, y0, bw, bh), bg='#276B53', border='#F7D26A')
-		self._draw_rpg_panel_btn("SETTINGS", pygame.Rect(cx - bw // 2, y0 + gap, bw, bh), bg='#203F4B', border='#9AD1D4')
-		self._draw_rpg_panel_btn("QUIT", pygame.Rect(cx - bw // 2, y0 + gap * 2, bw, bh), bg='#5A2727', border='#E89A90')
+		bw, bh = 260, 52
+		gap = 64
+		if self._has_save:
+			y0 = int(WINDOW_HEIGHT * 0.37)
+			self._draw_rpg_panel_btn("CONTINUE", pygame.Rect(cx - bw // 2, y0, bw, bh), bg='#276B53', border='#F7D26A')
+			self._draw_rpg_panel_btn("NEW GAME", pygame.Rect(cx - bw // 2, y0 + gap, bw, bh), bg='#2E5A4C', border='#8FD8B5')
+			self._draw_rpg_panel_btn("SETTINGS", pygame.Rect(cx - bw // 2, y0 + gap * 2, bw, bh), bg='#203F4B', border='#9AD1D4')
+			self._draw_rpg_panel_btn("QUIT", pygame.Rect(cx - bw // 2, y0 + gap * 3, bw, bh), bg='#5A2727', border='#E89A90')
+		else:
+			y0 = int(WINDOW_HEIGHT * 0.42)
+			self._draw_rpg_panel_btn("PLAY", pygame.Rect(cx - bw // 2, y0, bw, bh), bg='#276B53', border='#F7D26A')
+			self._draw_rpg_panel_btn("SETTINGS", pygame.Rect(cx - bw // 2, y0 + gap, bw, bh), bg='#203F4B', border='#9AD1D4')
+			self._draw_rpg_panel_btn("QUIT", pygame.Rect(cx - bw // 2, y0 + gap * 2, bw, bh), bg='#5A2727', border='#E89A90')
 
 		# Bespoke pixel-art itch.io & GitHub cross-promo badges (bottom corners)
 		if 'itch' in self._social_icons:
@@ -357,8 +543,7 @@ class Game:
 			self._menu_buttons['__GITHUB__'] = _gr.inflate(12, 12)
 
 	def _draw_settings_menu(self):
-		self.all_sprites.draw(self.player)
-		self.display_surface.blit(self._dim_settings, (0, 0))
+		self.display_surface.blit(self._get_menu_backdrop('SETTINGS'), (0, 0))
 
 		cx = WINDOW_WIDTH // 2
 		panel = pygame.Rect(cx - 260, 46, 520, WINDOW_HEIGHT - 92)
@@ -380,8 +565,7 @@ class Game:
 		self._draw_rpg_panel_btn("BACK", pygame.Rect(cx - 120, 396, 240, 52), bg='#3A4A46', border='#E8C15A')
 
 	def _draw_pause_menu(self):
-		self.all_sprites.draw(self.player)
-		self.display_surface.blit(self._dim_pause, (0, 0))
+		self.display_surface.blit(self._get_menu_backdrop('PAUSED'), (0, 0))
 
 		cx = WINDOW_WIDTH // 2
 		panel = pygame.Rect(cx - 190, 58, 380, WINDOW_HEIGHT - 116)
@@ -399,45 +583,191 @@ class Game:
 		self._draw_rpg_panel_btn("MAIN MENU", pygame.Rect(cx - bw // 2, y0 + gap * 2, bw, bh), bg='#3A4A46', border='#E8C15A')
 		self._draw_rpg_panel_btn("QUIT", pygame.Rect(cx - bw // 2, y0 + gap * 3, bw, bh), bg='#5A2727', border='#E89A90')
 
+		# Badge Case preview along the bottom edge of Pause card
+		by = panel.bottom - 52
+		bx0 = cx - (len(BADGE_ORDER) * 44) // 2 + 2
+		for i, bid in enumerate(BADGE_ORDER):
+			slot = pygame.Rect(bx0 + i * 44, by, 38, 38)
+			pygame.draw.rect(self.display_surface, (16, 28, 24), slot, 0, 8)
+			pygame.draw.rect(self.display_surface, '#E8C15A' if bid in self.badges else '#3D524B', slot, 2, 8)
+			bsurf = self.badge_surfs.get(bid)
+			if bsurf is not None:
+				spr = pygame.transform.scale(bsurf, (30, 30))
+				if bid not in self.badges:
+					dim = spr.copy()
+					dim.set_alpha(55)
+					self.display_surface.blit(dim, dim.get_rect(center=slot.center))
+				else:
+					self.display_surface.blit(spr, spr.get_rect(center=slot.center))
+
+	def _play_sfx(self, key):
+		snd = self.audio.get(key) if hasattr(self, 'audio') else None
+		if snd and self.game_settings.get('audio_enabled', True):
+			try:
+				snd.play()
+			except Exception:
+				pass
+
+	def _heal_party(self):
+		for monster in self.player_monsters.values():
+			monster.health = monster.get_stat('max_health')
+			monster.energy = monster.get_stat('max_energy')
+		self._play_sfx('success')
+
+	def _on_dialog_action(self, action, character):
+		if action.startswith('pick_starter:'):
+			name = action.split(':', 1)[1]
+			self.player_monsters.clear()
+			self.player_monsters[0] = Monster(name, 8)
+			self.story_flags['starter_chosen'] = True
+			self._play_sfx('success')
+			save_game(self)
+			self._has_save = True
+			return None
+		if action == 'heal_party':
+			self._heal_party()
+			save_game(self)
+			return None
+		if action == 'warp_arena':
+			self.dialog_tree = None
+			self.dialog_cooldown.activate()
+			self.player.block()
+			self.transition_target = ('arena', 'entrance')
+			self.tint_mode = 'tint'
+			return 'close'
+		if action == 'complete_collector':
+			if not self.story_flags.get('collector_done'):
+				self.story_flags['collector_done'] = True
+				self.player_monsters[len(self.player_monsters)] = Monster('Draem', 25, is_shiny=True)
+				self.stats['shinies_caught'] = self.stats.get('shinies_caught', 0) + 1
+				self._play_sfx('pearl')
+				save_game(self)
+			return None
+		if action == 'start_rematch':
+			self.dialog_tree = None
+			self.dialog_cooldown.activate()
+			rematch_data = character.character_data.get('rematch_monsters') or character.character_data.get('monsters', {})
+			opps = {
+				i: (Monster(e[0], e[1], is_shiny=e[2]) if len(e) >= 3 else Monster(e[0], e[1]))
+				for i, e in rematch_data.items()
+			}
+			self._start_trainer_battle(character, opps)
+			return 'close'
+		return None
+
+	def _start_trainer_battle(self, character, override_monsters=None):
+		pygame.mixer.pause()
+		self.audio['battle'].stop()
+		self.audio['battle'].play(-1)
+		biome = character.character_data.get('biome') or 'forest'
+		self.transition_target = Battle(
+			player_monsters = self.player_monsters,
+			opponent_monsters = override_monsters if override_monsters is not None else character.monsters,
+			monster_frames = self.monster_frames,
+			bg_surf = self.bg_frames[biome],
+			fonts = self.fonts,
+			end_battle = self.end_battle,
+			get_input_state = lambda: (self.input_state, self.just_pressed),
+			opponent_character = character,
+			sounds = self.audio,
+			on_catch = self._on_monster_caught,
+		)
+		self.tint_mode = 'tint'
+
+	def _on_monster_caught(self, monster):
+		self.stats['monsters_caught'] = self.stats.get('monsters_caught', 0) + 1
+		if getattr(monster, 'is_shiny', False):
+			self.stats['shinies_caught'] = self.stats.get('shinies_caught', 0) + 1
+			self._play_sfx('pearl')
+		save_game(self)
+
+	def _start_new_game(self):
+		delete_save()
+		self.badges = set()
+		self.defeated_trainers = set()
+		self.story_flags = {'starter_chosen': False, 'game_cleared': False, 'shiny_charm': False, 'collector_done': False}
+		self.stats = {'battles_won': 0, 'monsters_caught': 0, 'shinies_caught': 0}
+		self.player_monsters.clear()
+		self.player_monsters[0] = Monster('Sparchu', 8)
+		self._has_save = False
+		self.setup(self._get_tmx('house'), 'world', map_name='house')
+		self._invalidate_menu_backdrop()
+		self.screen_state = 'PLAYING'
+		self.joypad.release_all()
+		# Auto-open Prof. Alder's welcome & starter choice!
+		for c in self.character_sprites:
+			if getattr(c, 'character_id', '') == 'alder':
+				self.player.block()
+				self.create_dialog(c)
+				break
+
+	def _continue_game(self):
+		data = load_game()
+		if not data:
+			self._start_new_game()
+			return
+		self.badges = set(data.get('badges', []))
+		self.defeated_trainers = set(data.get('defeated_trainers', []))
+		self.story_flags.update(data.get('story_flags', {}))
+		self.stats.update(data.get('stats', {}))
+		self.player_monsters.clear()
+		for i, item in enumerate(data.get('party', [])):
+			m = Monster(item['name'], item['level'], is_shiny=item.get('is_shiny', False))
+			m.xp = int(item.get('xp', 0))
+			m.health = max(1.0, min(m.get_stat('max_health'), float(item.get('health', m.get_stat('max_health')))))
+			m.energy = max(0.0, min(m.get_stat('max_energy'), float(item.get('energy', m.get_stat('max_energy')))))
+			self.player_monsters[i] = m
+		target_map = data.get('current_map', 'world')
+		if target_map not in self._tmx_paths:
+			target_map = 'world'
+		start_pos = 'world' if target_map in ('house', 'hospital', 'hospital2') else ('entrance' if target_map in ('plant', 'water', 'fire', 'arena') else 'house')
+		self.setup(self._get_tmx(target_map), start_pos, map_name=target_map)
+		saved_pos = data.get('player_pos')
+		if saved_pos and len(saved_pos) == 2:
+			self.player.rect.center = (float(saved_pos[0]), float(saved_pos[1]))
+			self.player.hitbox.center = self.player.rect.center
+		self._invalidate_menu_backdrop()
+		self.screen_state = 'PLAYING'
+		self.joypad.release_all()
+
 	@global_profiler.profile_func()
 	def create_dialog(self, character):
 		if not self.dialog_tree:
-			self.dialog_tree = DialogTree(character, self.player, self.all_sprites, self.fonts['dialog'], self.end_dialog, lambda: self.just_pressed)
+			nodes = build_dialog_nodes(self, character)
+			self.dialog_tree = DialogTree(
+				character, self.player, self.all_sprites, self.fonts['regular'],
+				self.end_dialog, lambda: self.just_pressed,
+				nodes=nodes, start_node='start',
+				on_action=self._on_dialog_action,
+				title_font=self.fonts['bold'],
+				click_sound=self.audio.get('click') if self.game_settings.get('audio_enabled', True) else None,
+			)
 
 	@global_profiler.profile_func()
 	def end_dialog(self, character):
 		self.dialog_tree = None
 		self.dialog_cooldown.activate()
 		
-		# nurse behavior
-		if character.is_nurse:
-			for monster in self.player_monsters.values():
-				monster.health = monster.get_stat('max_health')
-				monster.energy = monster.get_stat('max_energy')
-
+		# NPCs (Alder, Herald, Collector, Nurse) never launch a forced battle
+		if character is None or character.is_nurse or character.character_data.get('is_npc'):
 			self.player.unblock()
+			return
 		
 		# trainer battle
-		elif not character.character_data['defeated']:
-			pygame.mixer.pause()
-			self.audio['battle'].stop()
-			self.audio['battle'].play(-1)
-			
-			self.transition_target = Battle(
-				player_monsters = self.player_monsters, 
-				opponent_monsters = character.monsters, 
-				monster_frames = self.monster_frames, 
-				bg_surf = self.bg_frames[character.character_data['biome']], 
-				fonts = self.fonts, 
-				end_battle = self.end_battle, 
-				get_input_state = lambda: (self.input_state, self.just_pressed),
-				opponent_character = character, 
-				sounds = self.audio)
-			self.tint_mode = 'tint'
+		if not character.character_data.get('defeated', False):
+			self._start_trainer_battle(character)
 		
-		# after defeat
+		# after defeat (trigger Champion ending if Champion just fell!)
 		else:
 			self.player.unblock()
+			if getattr(character, 'character_id', '') == 'champion' and self.story_flags.get('just_beat_champion'):
+				self.story_flags['just_beat_champion'] = False
+				self.story_flags['game_cleared'] = True
+				save_game(self)
+				self._has_save = True
+				self._play_sfx('success')
+				self.screen_state = 'ENDING'
+				return
 			self.check_evolution()
 
 	# transition system
@@ -469,7 +799,11 @@ class Game:
 					self.battle = None
 				
 				else:
-					self.setup(self.tmx_maps[self.transition_target[0]], self.transition_target[1])
+					target_map, target_pos = self.transition_target
+					self.setup(self._get_tmx(target_map), target_pos, map_name=target_map)
+					self._invalidate_menu_backdrop()
+					save_game(self)
+					self._has_save = True
 				
 				self.tint_mode = 'untint'
 				self.transition_target = None
@@ -496,12 +830,32 @@ class Game:
 		
 		# won against trainer
 		elif opponent_character:
+			cid = getattr(opponent_character, 'character_id', '')
+			first_win = not opponent_character.character_data.get('defeated', False)
 			opponent_character.character_data['defeated'] = True
+			if cid:
+				self.defeated_trainers.add(cid)
+			self.stats['battles_won'] = self.stats.get('battles_won', 0) + 1
+			if first_win:
+				badge_id = opponent_character.character_data.get('badge')
+				if badge_id and badge_id not in self.badges:
+					self.badges.add(badge_id)
+					if badge_id == 'gold':
+						self.story_flags['shiny_charm'] = True
+					self._pending_badge_banner = badge_id
+					self._badge_banner_at = pygame.time.get_ticks()
+					self._play_sfx('success')
+				if cid == 'champion':
+					self.story_flags['just_beat_champion'] = True
+			save_game(self)
+			self._has_save = True
 			self.create_dialog(opponent_character)
 		
 		# won against wild
 		elif was_wild_battle:
+			self.stats['battles_won'] = self.stats.get('battles_won', 0) + 1
 			self.player.unblock()
+			save_game(self)
 			self.check_evolution()
 
 	@global_profiler.profile_func()
@@ -527,12 +881,13 @@ class Game:
 
 		for index, monster in self.player_monsters.items():
 			if monster.evolution:
-				if monster.level == monster.evolution[1]:
+				if monster.level >= monster.evolution[1]:
 					
 					self.audio['evolution'].play()
 					self.player.block()
 					self.evolution = Evolution(self.monster_frames, monster.name, monster.evolution[0], self.fonts['bold'], self.end_evolution, self.start_animation_frames)
-					self.player_monsters[index] = Monster(monster.evolution[0], monster.level)
+					evolved = Monster(monster.evolution[0], monster.level, is_shiny=getattr(monster, 'is_shiny', False))
+					self.player_monsters[index] = evolved
 					return # one evolution at a time
 		
 		pygame.mixer.unpause() # Unpause only if no evolutions were found/started
@@ -567,16 +922,22 @@ class Game:
 			self.audio['battle'].stop()
 			self.audio['battle'].play(-1)
 			
+			wild_party = roll_wild_monsters(
+				collided_sprite.biome,
+				badges_count=main_badge_count(self.badges),
+				has_shiny_charm=bool(self.story_flags.get('shiny_charm')),
+			)
 			self.transition_target = Battle(
 				player_monsters = self.player_monsters, 
-				opponent_monsters = {index:Monster(monster, collided_sprite.level + randint(-3,3)) for index, monster in enumerate(collided_sprite.monsters)}, 
+				opponent_monsters = wild_party, 
 				monster_frames = self.monster_frames, 
 				bg_surf = self.bg_frames[collided_sprite.biome], 
 				fonts = self.fonts, 
 				end_battle = self.end_battle, 
 				get_input_state = lambda: (self.input_state, self.just_pressed),
 				opponent_character = None,
-				sounds = self.audio)
+				sounds = self.audio,
+				on_catch = self._on_monster_caught)
 			
 			self.tint_mode = 'tint'
 
@@ -593,10 +954,14 @@ class Game:
 		for label, rect in list(self._menu_buttons.items()):
 			if rect.collidepoint(pos):
 				if self.screen_state == 'MENU':
-					if label == 'PLAY':
-						self.screen_state = 'PLAYING'
-						self.joypad.release_all()
+					if label == 'CONTINUE':
+						self._play_sfx('click')
+						self._continue_game()
+					elif label in ('PLAY', 'NEW GAME'):
+						self._play_sfx('click')
+						self._start_new_game()
 					elif label == 'SETTINGS':
+						self._play_sfx('click')
 						self._settings_return_state = 'MENU'
 						self.screen_state = 'SETTINGS'
 					elif label == 'QUIT':
@@ -642,6 +1007,8 @@ class Game:
 
 	def _clean_exit(self):
 		self._save_settings()
+		if self.story_flags.get('starter_chosen'):
+			save_game(self)
 		self.lifecycle.shutdown()
 		global_profiler.save_report(directory = BASE_DIR)
 		pygame.quit()
@@ -684,6 +1051,35 @@ class Game:
 						self._handle_menu_tap(event.pos)
 					continue
 
+				if self.screen_state == 'ENDING':
+					if is_back_event(event):
+						self._invalidate_menu_backdrop()
+						self.screen_state = 'MENU'
+					elif event.type == pygame.FINGERUP and self._ending_btn_rect:
+						px, py = event.x * WINDOW_WIDTH, event.y * WINDOW_HEIGHT
+						if self._ending_btn_rect.collidepoint(px, py):
+							self._play_sfx('click')
+							self._invalidate_menu_backdrop()
+							self.screen_state = 'MENU'
+					elif event.type == pygame.MOUSEBUTTONUP and not getattr(event, 'touch', False) and self._ending_btn_rect:
+						if self._ending_btn_rect.collidepoint(event.pos):
+							self._play_sfx('click')
+							self._invalidate_menu_backdrop()
+							self.screen_state = 'MENU'
+					continue
+
+				# Dismiss celebratory badge banner on tap
+				if self._pending_badge_banner:
+					if event.type in (pygame.FINGERUP, pygame.MOUSEBUTTONUP):
+						self._pending_badge_banner = None
+					continue
+
+				# Route touch taps directly into branching RPG dialogue box when open
+				if self.dialog_tree:
+					if event.type in (pygame.FINGERDOWN, pygame.FINGERUP, pygame.MOUSEBUTTONDOWN, pygame.MOUSEBUTTONUP):
+						self.dialog_tree.handle_touch(event)
+						continue
+
 				# In active gameplay: route Dex touch drags/close first when Dex is open
 				if self.index_open:
 					if is_back_event(event):
@@ -710,6 +1106,11 @@ class Game:
 				continue
 			if self.screen_state == 'PAUSED':
 				self._draw_pause_menu()
+				pygame.display.flip()
+				continue
+			if self.screen_state == 'ENDING':
+				self._ending_scroll += 24 * delta_time
+				self._ending_btn_rect = draw_ending_screen(self.display_surface, self, self.fonts, self._ending_scroll)
 				pygame.display.flip()
 				continue
 
@@ -752,10 +1153,12 @@ class Game:
 			# Pause menu on II pill or B / Back when no overlay is open
 			is_overlay_active = self.dialog_tree or self.battle or self.index_open or self.evolution
 			if self.just_pressed['pause'] and not self.battle:
+				self._invalidate_menu_backdrop()
 				self.screen_state = 'PAUSED'
 				self.joypad.release_all()
 				continue
 			if self.just_pressed['B'] and not is_overlay_active:
+				self._invalidate_menu_backdrop()
 				self.screen_state = 'PAUSED'
 				self.joypad.release_all()
 				continue
@@ -800,7 +1203,9 @@ class Game:
 					self.evolution.update(delta_time)
 				if self.game_over:
 					self.draw_game_over()
-				self.joypad.draw(show_controls=not self.index_open)
+				if self._pending_badge_banner:
+					draw_badge_banner(self.display_surface, self._pending_badge_banner, self.badge_surfs, self.fonts, pygame.time.get_ticks() - self._badge_banner_at)
+				self.joypad.draw(show_controls=not self.index_open and not self.dialog_tree and not self._pending_badge_banner)
 
 			# debug info — hidden unless toggled ON in Settings!
 			if self.game_settings.get('debug', False):

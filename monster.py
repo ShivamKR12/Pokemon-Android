@@ -4,15 +4,16 @@ from debug import global_profiler
 
 class Monster:
 	@global_profiler.profile_func()
-	def __init__(self, name, level):
+	def __init__(self, name, level, is_shiny=False):
 		self.name, self.level = name, level
+		self.is_shiny = bool(is_shiny)
 		self.paused = False
 
 		# stats 
 		self.element = MONSTER_DATA[name]['stats']['element']
 		self.base_stats = MONSTER_DATA[name]['stats']
-		self.health = self.base_stats['max_health'] * self.level
-		self.energy = self.base_stats['max_energy'] * self.level
+		self.health = self.get_stat('max_health')
+		self.energy = self.get_stat('max_energy')
 		self.initiative = 0
 		self.abilities = MONSTER_DATA[name]['abilities']
 		self.defending = False
@@ -24,12 +25,18 @@ class Monster:
 
 	@global_profiler.profile_func()
 	def __repr__(self):
-		return f'monster: {self.name}, lvl: {self.level}'
+		star = '* ' if self.is_shiny else ''
+		return f'monster: {star}{self.name}, lvl: {self.level}'
+
+	@property
+	def display_name(self):
+		return f'* {self.name}' if self.is_shiny else self.name
 
 	@global_profiler.profile_func()
 	def get_stat(self, stat):
-		# stat by level
-		return self.base_stats[stat] * self.level
+		# stat by level (+10% sparkle bonus for shiny variants!)
+		mult = 1.1 if self.is_shiny else 1.0
+		return self.base_stats[stat] * self.level * mult
 
 	@global_profiler.profile_func()
 	def get_stats(self):

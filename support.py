@@ -1,6 +1,7 @@
 from settings import *
 from os.path import join, dirname, abspath
 from os import walk
+import colorsys
 from pytmx.util_pygame import load_pygame
 from debug import global_profiler
 
@@ -9,22 +10,95 @@ BASE_DIR = dirname(abspath(__file__))
 
 _FAST_CK_CACHE = {}
 
+
+def make_shiny_surface(surf, hue_shift=0.38):
+	"""
+	Generate a crisp palette-shifted shiny variant of a pixel-art surface.
+	Preserves dark outlines, near-white highlights, and colorkey transparency,
+	then wraps with to_fast_colorkey() for zero runtime FPS penalty!
+	(Cached by name/state inside get_shiny_monster_frames / get_shiny_icon.)
+	"""
+	ck = surf.get_colorkey()
+	w, h = surf.get_size()
+	out = pygame.Surface((w, h), pygame.SRCALPHA)
+	out.fill((0, 0, 0, 0))
+	for y in range(h):
+		for x in range(w):
+			c = surf.get_at((x, y))
+			if c.a < 20:
+				continue
+			if ck is not None and c.r == ck[0] and c.g == ck[1] and c.b == ck[2]:
+				continue
+			# Keep crisp dark outlines and pure bright highlights untouched
+			lum = 0.299 * c.r + 0.587 * c.g + 0.114 * c.b
+			if lum < 45 or lum > 235:
+				out.set_at((x, y), c)
+				continue
+			hue, sat, val = colorsys.rgb_to_hsv(c.r / 255.0, c.g / 255.0, c.b / 255.0)
+			if sat < 0.12:
+				out.set_at((x, y), c)
+				continue
+			hue = (hue + hue_shift) % 1.0
+			sat = min(1.0, sat * 1.15)
+			val = min(1.0, val * 1.06)
+			nr, ng, nb = colorsys.hsv_to_rgb(hue, sat, val)
+			out.set_at((x, y), (int(nr * 255), int(ng * 255), int(nb * 255), c.a))
+	return to_fast_colorkey(out)
+
+
+def get_shiny_monster_frames(monster_frames, name):
+	"""Lazily build and cache shiny animation frames for a monster."""
+	cache = monster_frames.setdefault('shiny_monsters', {})
+	if name in cache:
+		return cache[name]
+	src = monster_frames['monsters'][name]
+	shiny = {state: [make_shiny_surface(fr) for fr in frames] for state, frames in src.items()}
+	cache[name] = shiny
+	return shiny
+
+
+def get_shiny_icon(monster_frames, name):
+	"""Lazily build and cache a shiny icon surface for a monster."""
+	cache = monster_frames.setdefault('shiny_icons', {})
+	if name in cache:
+		return cache[name]
+	shiny = make_shiny_surface(monster_frames['icons'][name])
+	cache[name] = shiny
+	return shiny
+
+
+def draw_tactile_btn(surface, rect, label, font, bg='#276B53', border='#E8C15A', text_color='#FFFFFF', elevation=4, pressed=False, radius=12):
+	"""Draw a tactile 3D RPG button with bottom bevel and optional pressed sink."""
+	bg_c = pygame.Color(bg) if not isinstance(bg, pygame.Color) else bg
+	shadow_c = pygame.Color(max(0, bg_c.r - 36), max(0, bg_c.g - 36), max(0, bg_c.b - 36))
+	if pressed:
+		face_rect = rect.move(0, elevation)
+		face_c = pygame.Color(min(255, bg_c.r + 22), min(255, bg_c.g + 22), min(255, bg_c.b + 22))
+	else:
+		lip_rect = pygame.Rect(rect.left, rect.top + elevation, rect.width, rect.height)
+		pygame.draw.rect(surface, shadow_c, lip_rect, 0, radius)
+		face_rect = rect
+		face_c = bg_c
+
+	pygame.draw.rect(surface, face_c, face_rect, 0, radius)
+	pygame.draw.rect(surface, border, face_rect, 3, radius)
+	txt = font.render(label, True, text_color)
+	surface.blit(txt, txt.get_rect(center=face_rect.center))
+	return rect
+
 def to_fast_colorkey(surf, key=(254, 0, 253)):
 	"""
 	Convert a pixel-art SRCALPHA surface to a display-matched opaque colorkey
 	surface with RLEACCEL. Avoids SDL2/pygame-ce's slow ARM64 software
 	per-pixel alpha blitter (~200x slower per pixel on SM-A176B!).
+	(Never cache by id(surf) — temporary surfaces reuse addresses!)
 	"""
-	cached = _FAST_CK_CACHE.get(id(surf))
-	if cached is not None:
-		return cached
 	if surf.get_colorkey() is not None and not (surf.get_flags() & pygame.SRCALPHA):
 		return surf
 	out = pygame.Surface(surf.get_size()).convert()
 	out.fill(key)
 	out.set_colorkey(key, pygame.RLEACCEL)
 	out.blit(surf, (0, 0))
-	_FAST_CK_CACHE[id(surf)] = out
 	return out
 
 @global_profiler.profile_func()
@@ -132,8 +206,22 @@ def tmx_importer(*path):
 	# import all maps
 	for folder_path, sub_folders, file_names in walk(get_absolute_path(*path)):
 		for file in file_names:
-			tmx_dict[file.split('.')[0]] = load_pygame(join(folder_path, file))
+			if file.endswith('.tmx'):
+				tmx_dict[file.split('.')[0]] = load_pygame(join(folder_path, file))
 	return tmx_dict
+
+@global_profiler.profile_func()
+def tmx_map_paths(*path):
+	paths = {}
+	for folder_path, sub_folders, file_names in walk(get_absolute_path(*path)):
+		for file in file_names:
+			if file.endswith('.tmx'):
+				paths[file.split('.')[0]] = join(folder_path, file)
+	return paths
+
+@global_profiler.profile_func()
+def load_tmx_map(file_path):
+	return load_pygame(file_path)
 
 @global_profiler.profile_func()
 def monster_importer(cols, rows, *path):

@@ -212,12 +212,18 @@ class MonsterNameSprite(pygame.sprite.Sprite):
 		self.monster_sprite = monster_sprite
 		self.z = BATTLE_LAYERS['name']
 
-		# surface
-		text_surf = font.render(monster_sprite.monster.name, False, COLORS['black'])
+		# surface (gold sparkle prefix & subtle tint for shiny variants!)
+		is_shiny = bool(getattr(monster_sprite.monster, 'is_shiny', False))
+		label = f'* {monster_sprite.monster.name}' if is_shiny else monster_sprite.monster.name
+		text_color = '#8C5B00' if is_shiny else COLORS['black']
+		bg_color = '#FFF5C8' if is_shiny else COLORS['white']
+		text_surf = font.render(label, False, text_color)
 		padding = 10
 
 		self.image = pygame.Surface((text_surf.get_width() + 2 * padding, text_surf.get_height() + 2 * padding)).convert()
-		self.image.fill(COLORS['white'])
+		self.image.fill(bg_color)
+		if is_shiny:
+			pygame.draw.rect(self.image, '#E8B830', self.image.get_rect(), 2)
 		self.image.blit(text_surf, (padding, padding))
 		self.rect = self.image.get_rect(midtop = pos)
 
