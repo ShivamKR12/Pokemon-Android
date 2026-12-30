@@ -3,7 +3,7 @@
 </p>
 
 <h1 align="center">Pokemon RPG</h1>
-<p align="center"><b>Explore. Collect. Battle.</b></p>
+<p align="center"><b>Explore. Collect. Battle. Become Champion.</b></p>
 
 <p align="center">
   <a href="https://shivamkr12.itch.io/pokemon"><img src="https://img.shields.io/badge/Download_on-itch.io-FA5C5C?style=for-the-badge&logo=itchdotio&logoColor=white" alt="itch.io"/></a>
@@ -12,10 +12,12 @@
   <img src="https://img.shields.io/badge/Built_with-pygame--ce_2.5.7-4B8BBE?style=for-the-badge&logo=python&logoColor=white" alt="pygame-ce"/>
 </p>
 
+**Available Platforms:** Android
+
 ## Gameplay Preview
 
 <p align="center">
-  <img src="store_assets/gifs/gameplay.gif" alt="Pokemon RPG Gameplay GIF" width="560"/>
+  <img src="store_assets/gifs/gameplay.gif" alt="Pokemon RPG Gameplay GIF" width="520"/>
 </p>
 
 ## Screenshots
@@ -24,35 +26,30 @@
 
 ## Features
 
-- Open pixel-art overworld with towns, grass patches, NPC trainers, and healing centers
-- Floating left-thumb virtual joystick (or classic D-pad) with multi-touch A/B controls
-- Touch-scrollable Monster Dex with tap-to-swap party management
-- Turn-based battles, leveling, evolutions, and persistent settings (debug toggle & audio)
-- 50+ FPS optimized RLE rendering on Android with audio-focus pause/ducking
+- Full RPG story arc (`v2.1.0`): **Prof. Alder** starter choice (`Sparchu` / `Finsta` / `Cleaf`), 3 Gym Sanctuaries (`Leaf`, `Wave`, `Ember` badges), **Grand Arena** finale vs **Champion Vance**, and **Hall of Fame** ending
+- Post-game & side quests: **Wanderer Rhea** (secret **Golden Badge** + **Shiny Charm**), **Collector Mira** (`Friolera` → **Shiny `Draem`**), and Gym Leader rematches
+- Runtime HSV **Shiny Monster** variants (`+10%` stats, gold `*` badge, `pearl.wav` chime) & **biome-unique wild encounters** across all 308 `world.tmx` patches
+- Branching emerald/gold **RPG dialogue box** with tactile 3D choice buttons & atomic **Save/Load** (`CONTINUE` / `NEW GAME`)
+- Seamless `#FFFFFF` boot splash with progress bar, lazy interior TMX loading (LRU cache), cached dimmed menu backdrops, and 50+ FPS RLE rendering
 
 ## Controls
 
-Drag anywhere on the left half for the floating joystick (or switch to D-Pad in Settings). Tap **A** to interact, **B** to cancel/back, **DEX** for party menu, and **II** for pause.
-
-## Publication Assets
-
-All ready-to-upload store materials live in [`store_assets/`](store_assets/):
-- `banners/itch_cover_630x500.png` — itch.io cover image
-- `banners/playstore_feature_1024x500.png` — Google Play Store feature graphic
-- `banners/github_banner_1280x480.png` — GitHub hero banner
-- `videos/showcase.mp4` — trimmed H.264 gameplay showcase trailer
-- `gifs/gameplay.gif` — optimized animated gameplay preview
-- `screenshots/` — clean live Android device captures
-- `PUBLISHING_COPY.md` — ready-to-paste itch.io & Play Store descriptions and tags
+Drag on the left half for the floating joystick (or switch to D-Pad in Settings). Tap **A** to interact/confirm, **B** to cancel/back, **DEX** for party & Badge Case, and **II** for pause.
 
 ## Build from Source
 
-Built automatically with **Buildozer + custom `pygame-ce 2.5.7` recipe + 2-tier GitHub Actions caching** (~2–3 min per cached push).
+Built automatically via GitHub Actions with **Buildozer + custom `pygame-ce 2.5.7` recipe + 2-tier caching** (~2–3 min per cached push).
 
 ```bash
 pip install buildozer
 buildozer -v android debug
 ```
+
+## Version Control & Contributing
+
+- [`VERSIONING.md`](VERSIONING.md) — complete SemVer, branching, commit, secret hygiene, and release rules
+- [`CONTRIBUTING.md`](CONTRIBUTING.md) — pull request & local verification workflow
+- [`CHANGELOG.md`](CHANGELOG.md) — release history (`v2.1.0`, `v2.0.0`, `v1.0.0`)
 
 ## More Games & Source
 
