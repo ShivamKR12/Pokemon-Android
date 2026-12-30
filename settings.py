@@ -71,15 +71,15 @@ BATTLE_LAYERS =  {
 
 BATTLE_CHOICES = {
 	'full': {
-		'fight':  {'pos' : vector(WINDOW_WIDTH * 0.023, -WINDOW_HEIGHT * 0.083), 'icon': 'sword'},
-		'defend': {'pos' : vector(WINDOW_WIDTH * 0.031, -WINDOW_HEIGHT * 0.027), 'icon': 'shield'},
-		'switch': {'pos' : vector(WINDOW_WIDTH * 0.031,  WINDOW_HEIGHT * 0.027), 'icon': 'arrows'},
-		'catch':  {'pos' : vector(WINDOW_WIDTH * 0.023,  WINDOW_HEIGHT * 0.083), 'icon': 'hand'},
-		'exit':   {'pos' : vector(WINDOW_WIDTH * 0.023,  WINDOW_HEIGHT * 0.138), 'icon': 'exit'}},
+		'fight':  {'pos' : vector(38, -96), 'icon': 'sword'},
+		'defend': {'pos' : vector(52, -48), 'icon': 'shield'},
+		'switch': {'pos' : vector(56,   0), 'icon': 'arrows'},
+		'catch':  {'pos' : vector(52,  48), 'icon': 'hand'},
+		'exit':   {'pos' : vector(38,  96), 'icon': 'exit'}},
 	
 	'limited': {
-		'fight':  {'pos' : vector(WINDOW_WIDTH * 0.023, -WINDOW_HEIGHT * 0.055), 'icon': 'sword'},
-		'defend': {'pos' : vector(WINDOW_WIDTH * 0.031,  0), 'icon': 'shield'},
-		'switch': {'pos' : vector(WINDOW_WIDTH * 0.023,  WINDOW_HEIGHT * 0.055), 'icon': 'arrows'},
-		'exit':   {'pos' : vector(WINDOW_WIDTH * 0.023,  WINDOW_HEIGHT * 0.111), 'icon': 'exit'}}
+		'fight':  {'pos' : vector(38, -72), 'icon': 'sword'},
+		'defend': {'pos' : vector(52, -24), 'icon': 'shield'},
+		'switch': {'pos' : vector(52,  24), 'icon': 'arrows'},
+		'exit':   {'pos' : vector(38,  72), 'icon': 'exit'}}
 }

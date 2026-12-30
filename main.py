@@ -36,7 +36,17 @@ class Game:
 	@global_profiler.profile_func()
 	def __init__(self):
 		pygame.init()
-		self.display_surface = pygame.display.set_mode((WINDOW_WIDTH, WINDOW_HEIGHT), pygame.SCALED | pygame.FULLSCREEN)
+		_info = pygame.display.Info()
+		_pw = _info.current_w if _info.current_w > 0 else 2340
+		_ph = _info.current_h if _info.current_h > 0 else 1080
+		self._full_h = WINDOW_HEIGHT
+		self._full_w = max(WINDOW_WIDTH, int(round(WINDOW_HEIGHT * (_pw / max(1.0, float(_ph)))))) if _pw >= _ph else WINDOW_WIDTH
+		self._view_ox = (self._full_w - WINDOW_WIDTH) // 2
+		self._window_surf = pygame.display.set_mode((self._full_w, self._full_h), pygame.SCALED | pygame.FULLSCREEN)
+		self.display_surface = self._window_surf.subsurface((self._view_ox, 0, WINDOW_WIDTH, WINDOW_HEIGHT))
+		_inner_ref = self.display_surface
+		pygame.display.get_surface = lambda: _inner_ref
+		self._window_surf.fill((255, 255, 255))
 		self.clock = pygame.time.Clock()
 
 		# Immediate seamless #FFFFFF boot splash (matches graphics/presplash.png)
@@ -61,6 +71,7 @@ class Game:
 		self.lifecycle = LifecycleManager(
 			has_audio=True,
 			on_pause=lambda: global_profiler.save_report(directory = BASE_DIR),
+			on_resume=lambda: self._paint_outer_wings(),
 			on_volume_scale=self._apply_audio_duck,
 		)
 
@@ -139,7 +150,11 @@ class Game:
 		self.battle = None
 		self.evolution = None
 		self.game_over = False
-		self.joypad = JoyPad(self.fonts['big'], control_mode=self.game_settings['control_mode'])
+		self.joypad = JoyPad(
+			self.fonts['big'],
+			control_mode=self.game_settings['control_mode'],
+			control_side=self.game_settings['control_side'],
+		)
 		self._menu_anim = 0.0
 		self._menu_buttons = {}
 		self._social_icons = {}
@@ -158,7 +173,8 @@ class Game:
 		self._dim_pause.fill((10, 24, 20, 205))
 		self._menu_backdrop_cache = {}
 		self._draw_boot_splash(1.0, 'Ready!')
-		print(f"[SURF] driver={pygame.display.get_driver()} bits={self.display_surface.get_bitsize()} masks={self.display_surface.get_masks()} flags={self.display_surface.get_flags()}")
+		self._paint_outer_wings()
+		print(f"[SURF] driver={pygame.display.get_driver()} full={self._full_w}x{self._full_h} inner={WINDOW_WIDTH}x{WINDOW_HEIGHT}")
 		self._perf_timer = 0
 		self._perf_frames = 0
 		self._perf_upd = 0.0
@@ -167,7 +183,7 @@ class Game:
 		self._apply_audio_setting()
 
 	def _load_settings(self):
-		defaults = {'control_mode': 'joystick', 'debug': False, 'audio_enabled': True}
+		defaults = {'control_mode': 'joystick', 'control_side': 'left', 'debug': False, 'audio_enabled': True}
 		try:
 			if os.path.exists(self.settings_path):
 				with open(self.settings_path, 'r', encoding='utf-8') as f:
@@ -198,7 +214,27 @@ class Game:
 			except Exception:
 				pass
 
+	def _paint_outer_wings(self):
+		if self._view_ox <= 0:
+			return
+		# Seamless deep emerald forest wings with slim brushed-gold dividers (zero black bars!)
+		pygame.draw.rect(self._window_surf, (14, 34, 28), (0, 0, self._view_ox, self._full_h))
+		rx = self._view_ox + WINDOW_WIDTH
+		pygame.draw.rect(self._window_surf, (14, 34, 28), (rx, 0, self._full_w - rx, self._full_h))
+		pygame.draw.line(self._window_surf, (232, 193, 90), (self._view_ox - 2, 0), (self._view_ox - 2, self._full_h), 2)
+		pygame.draw.line(self._window_surf, (232, 193, 90), (rx + 1, 0), (rx + 1, self._full_h), 2)
+
+	def _remap_event(self, event):
+		if self._view_ox > 0:
+			if event.type in (pygame.FINGERDOWN, pygame.FINGERMOTION, pygame.FINGERUP):
+				nx = (event.x * self._full_w - self._view_ox) / float(WINDOW_WIDTH)
+				return pygame.event.Event(event.type, x=nx, y=event.y, finger_id=getattr(event, 'finger_id', 0))
+			if event.type in (pygame.MOUSEBUTTONDOWN, pygame.MOUSEBUTTONUP):
+				return pygame.event.Event(event.type, pos=(event.pos[0] - self._view_ox, event.pos[1]), button=getattr(event, 'button', 1), touch=getattr(event, 'touch', False))
+		return event
+
 	def _draw_boot_splash(self, progress, status_text=''):
+		self._window_surf.fill((255, 255, 255))
 		self.display_surface.fill((255, 255, 255))
 		cx, cy = WINDOW_WIDTH // 2, WINDOW_HEIGHT // 2
 		if self._boot_icon is not None:
@@ -546,23 +582,25 @@ class Game:
 		self.display_surface.blit(self._get_menu_backdrop('SETTINGS'), (0, 0))
 
 		cx = WINDOW_WIDTH // 2
-		panel = pygame.Rect(cx - 260, 46, 520, WINDOW_HEIGHT - 92)
+		panel = pygame.Rect(cx - 260, 38, 520, WINDOW_HEIGHT - 76)
 		pygame.draw.rect(self.display_surface, '#182C28', panel, 0, 16)
 		pygame.draw.rect(self.display_surface, '#E8C15A', panel, 3, 16)
 
 		title = self.fonts['big'].render("SETTINGS", True, '#F7D26A')
-		self.display_surface.blit(title, title.get_rect(center=(cx, 92)))
+		self.display_surface.blit(title, title.get_rect(center=(cx, 84)))
 
 		self._menu_buttons.clear()
-		bw, bh = 420, 56
-		ctrl_label = f"CONTROLS: {'JOYSTICK' if self.game_settings['control_mode'] == 'joystick' else 'D-PAD'}"
+		bw, bh = 440, 50
+		ctrl_label = f"CONTROLS: {'JOYSTICK' if self.game_settings['control_mode'] == 'joystick' else 'ARROWS'}"
+		side_label = f"CONTROL SIDE: {self.game_settings['control_side'].upper()}"
 		dbg_label = f"DEBUG INFO: {'ON' if self.game_settings['debug'] else 'OFF'}"
 		aud_label = f"AUDIO: {'ON' if self.game_settings['audio_enabled'] else 'OFF'}"
 
-		self._draw_rpg_panel_btn(ctrl_label, pygame.Rect(cx - bw // 2, 146, bw, bh), bg='#21463E', border='#8FD8B5')
-		self._draw_rpg_panel_btn(dbg_label, pygame.Rect(cx - bw // 2, 222, bw, bh), bg='#21463E', border='#8FD8B5')
-		self._draw_rpg_panel_btn(aud_label, pygame.Rect(cx - bw // 2, 298, bw, bh), bg='#21463E', border='#8FD8B5')
-		self._draw_rpg_panel_btn("BACK", pygame.Rect(cx - 120, 396, 240, 52), bg='#3A4A46', border='#E8C15A')
+		self._draw_rpg_panel_btn(ctrl_label, pygame.Rect(cx - bw // 2, 134, bw, bh), bg='#21463E', border='#8FD8B5')
+		self._draw_rpg_panel_btn(side_label, pygame.Rect(cx - bw // 2, 198, bw, bh), bg='#21463E', border='#8FD8B5')
+		self._draw_rpg_panel_btn(dbg_label, pygame.Rect(cx - bw // 2, 262, bw, bh), bg='#21463E', border='#8FD8B5')
+		self._draw_rpg_panel_btn(aud_label, pygame.Rect(cx - bw // 2, 326, bw, bh), bg='#21463E', border='#8FD8B5')
+		self._draw_rpg_panel_btn("BACK", pygame.Rect(cx - 120, 408, 240, 50), bg='#3A4A46', border='#E8C15A')
 
 	def _draw_pause_menu(self):
 		self.display_surface.blit(self._get_menu_backdrop('PAUSED'), (0, 0))
@@ -972,9 +1010,16 @@ class Game:
 						open_url('https://github.com/ShivamKR12/Pokemon-Android')
 				elif self.screen_state == 'SETTINGS':
 					if label.startswith('CONTROLS:'):
+						self._play_sfx('click')
 						nxt = 'dpad' if self.game_settings['control_mode'] == 'joystick' else 'joystick'
 						self.game_settings['control_mode'] = nxt
 						self.joypad.set_control_mode(nxt)
+						self._save_settings()
+					elif label.startswith('CONTROL SIDE:'):
+						self._play_sfx('click')
+						nxt = 'right' if self.game_settings['control_side'] == 'left' else 'left'
+						self.game_settings['control_side'] = nxt
+						self.joypad.set_control_side(nxt)
 						self._save_settings()
 					elif label.startswith('DEBUG INFO:'):
 						self.game_settings['debug'] = not self.game_settings['debug']
@@ -1030,11 +1075,12 @@ class Game:
 			self.joypad.reset_just_pressed()
 
 			# event loop
-			for event in pygame.event.get():
-				if self.lifecycle.handle_event(event):
+			for raw_event in pygame.event.get():
+				if self.lifecycle.handle_event(raw_event):
 					continue
-				if event.type == pygame.QUIT:
+				if raw_event.type == pygame.QUIT:
 					self._clean_exit()
+				event = self._remap_event(raw_event)
 
 				if self.screen_state in ('MENU', 'SETTINGS', 'PAUSED'):
 					if is_back_event(event):
@@ -1093,8 +1139,20 @@ class Game:
 						if dex_res == 'consumed':
 							continue
 
+				# Dismiss game over directly on touch as well as A key
+				if self.game_over and event.type in (pygame.FINGERUP, pygame.MOUSEBUTTONUP):
+					self.screen_state = 'MENU'
+					self.game_over = False
+					continue
+
+				# Direct touch routing during Monster Battle (hides movement pad & pills!)
+				if self.battle:
+					if event.type in (pygame.FINGERUP, pygame.MOUSEBUTTONUP):
+						self.battle.handle_touch(event)
+					continue
+
 				if event.type in (pygame.FINGERDOWN, pygame.FINGERMOTION, pygame.FINGERUP):
-					self.joypad.process_input(event)
+					self.joypad.process_input(event, allow_movement=True)
 
 			if self.screen_state == 'MENU':
 				self._draw_main_menu(delta_time)
@@ -1205,7 +1263,10 @@ class Game:
 					self.draw_game_over()
 				if self._pending_badge_banner:
 					draw_badge_banner(self.display_surface, self._pending_badge_banner, self.badge_surfs, self.fonts, pygame.time.get_ticks() - self._badge_banner_at)
-				self.joypad.draw(show_controls=not self.index_open and not self.dialog_tree and not self._pending_badge_banner)
+				self.joypad.draw(
+					show_controls=(not self.index_open and not self.dialog_tree and not self._pending_badge_banner and not self.battle),
+					show_pills=(not self.battle),
+				)
 
 			# debug info — hidden unless toggled ON in Settings!
 			if self.game_settings.get('debug', False):

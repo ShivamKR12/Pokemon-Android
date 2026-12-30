@@ -8,6 +8,15 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and vers
 ### Added
 - Complete version control & release governance (`.gitignore`, `.gitattributes`, `VERSIONING.md`, `CONTRIBUTING.md`, `CHANGELOG.md`).
 
+## [2.2.0] - 2026-12-30
+
+### Added & Fixed
+- Added seamless deep-emerald edge-to-edge outer wings with brushed-gold hairline dividers around the fixed `960x540` playfield (zero black bars), refreshed on resume.
+- Restored classic 4-arrow D-pad alongside floating joystick (`CONTROLS: JOYSTICK / ARROWS` toggle in `SETTINGS`).
+- Added `CONTROL SIDE: LEFT / RIGHT` toggle in `SETTINGS` mirroring movement controls and `A`/`B` buttons.
+- Hid movement pad and utility pills during active Monster Battles (no invisible top-left pause fallthrough).
+- Fixed critical battle touch bug by clearing `ui_rects` at the start of `draw_ui()`, added full direct-touch handling for menus/attacks/switch/targets/`BACK`, spaced out battle icons cleanly without overlap, and switched unselected icons to clean translucent alpha.
+
 ## [2.1.0] - 2026-12-30
 
 ### Changed & Added

@@ -2,7 +2,7 @@ from settings import *
 from sprites import *
 from groups import BattleSprites
 from game_data import ATTACK_DATA
-from support import draw_bar, get_shiny_monster_frames
+from support import draw_bar, get_shiny_monster_frames, draw_tactile_btn
 from timer import Timer # type: ignore
 from random import choice
 from itertools import chain
@@ -57,9 +57,11 @@ class Battle:
 			'target' : 0,
 		}
 
-		# ui rects for touch input
+		# ui rects for direct touch input (populated cleanly at start of every draw_ui!)
 		self.ui_rects = {}
+		self.back_rect = pygame.Rect(24, WINDOW_HEIGHT - 64, 118, 44)
 		self.available_monsters = {}
+		self._pending_touch_action = None
 
 		self.setup()
 
@@ -116,12 +118,128 @@ class Battle:
 		stats_size = (150, 48)
 		MonsterStatsSprite(stats_pos, monster_sprite, stats_size, self.battle_sprites, self.fonts['small'])
 
+	def _play_click(self):
+		snd = self.sounds.get('click')
+		if snd:
+			try:
+				snd.play()
+			except Exception:
+				pass
+
+	def _confirm_current_selection(self):
+		"""Execute the currently indexed selection (shared by keyboard A AND direct touch!)."""
+		if not self.selection_mode or not self.current_monster:
+			return
+		# switch selection
+		if self.selection_mode == 'switch' and self.available_monsters:
+			items = list(self.available_monsters.items())
+			if 0 <= self.indexes['switch'] < len(items):
+				new_monster_id, new_monster_object = items[self.indexes['switch']]
+				self.current_monster.kill()
+				self.create_monster(new_monster_object, new_monster_id, self.current_monster.pos_index, 'player')
+				self.selection_mode = None
+				self.current_monster = None
+				self.update_all_monsters('resume')
+		# target selection
+		elif self.selection_mode == 'target':
+			sprite_group = self.opponent_sprites if self.selection_side == 'opponent' else self.player_sprites
+			targetable_sprites = {sprite.pos_index: sprite for sprite in sprite_group}
+			if not targetable_sprites:
+				return
+			keys = list(targetable_sprites.keys())
+			idx = max(0, min(self.indexes['target'], len(keys) - 1))
+			monster_sprite = targetable_sprites[keys[idx]]
+			if self.selected_attack:
+				self.current_monster.activate_attack(monster_sprite, self.selected_attack)
+				self.selected_attack, self.current_monster, self.selection_mode = None, None, None
+			else:
+				if not self.opponent_character and monster_sprite.monster.health < monster_sprite.monster.get_stat('max_health') * 0.9:
+					self.monster_data['player'][len(self.monster_data['player'])] = monster_sprite.monster
+					if self.on_catch:
+						self.on_catch(monster_sprite.monster)
+					monster_sprite.delayed_kill(None)
+					self.update_all_monsters('resume')
+				else:
+					TimedSprite(monster_sprite.rect.center, self.monster_frames['ui']['cross'], self.battle_sprites, 1000)
+		# attack selection
+		elif self.selection_mode == 'attacks':
+			abilities = self.current_monster.monster.get_abilities(include_all=False)
+			if abilities:
+				idx = max(0, min(self.indexes['attacks'], len(abilities) - 1))
+				self.selection_mode = 'target'
+				self.selected_attack = abilities[idx]
+				self.selection_side = ATTACK_DATA[self.selected_attack]['target']
+		# general selection
+		elif self.selection_mode == 'general':
+			if self.indexes['general'] == 0:
+				abilities = self.current_monster.monster.get_abilities(include_all=False)
+				if abilities:
+					self.selection_mode = 'attacks'
+			elif self.indexes['general'] == 1:
+				self.current_monster.monster.defending = True
+				self.update_all_monsters('resume')
+				self.current_monster, self.selection_mode = None, None
+				self.indexes['general'] = 0
+			elif self.indexes['general'] == 2:
+				active_monsters = [(ms.index, ms.monster) for ms in self.player_sprites]
+				self.available_monsters = {
+					idx: m for idx, m in self.monster_data['player'].items()
+					if (idx, m) not in active_monsters and m.health > 0
+				}
+				if self.available_monsters:
+					self.selection_mode = 'switch'
+			elif self.opponent_character:
+				if self.indexes['general'] == 3:
+					self.end_battle(self.opponent_character, was_wild_battle=False, forfeited=True)
+			else:
+				if self.indexes['general'] == 3:
+					self.selection_mode = 'target'
+					self.selection_side = 'opponent'
+				elif self.indexes['general'] == 4:
+					self.end_battle(None, was_wild_battle=True, forfeited=True)
+		self.indexes = {key: 0 for key in self.indexes}
+
+	def handle_touch(self, event):
+		"""Direct touch support for EVERY battle phase (buttons, attacks, switch, targets, BACK!)."""
+		if not self.selection_mode or not self.current_monster:
+			return False
+		if event.type not in (pygame.FINGERUP, pygame.MOUSEBUTTONUP):
+			return False
+		px = event.x * WINDOW_WIDTH if hasattr(event, 'x') else event.pos[0]
+		py = event.y * WINDOW_HEIGHT if hasattr(event, 'y') else event.pos[1]
+
+		# BACK pill in sub-menus
+		if self.selection_mode in ('attacks', 'switch', 'target') and self.back_rect.inflate(14, 14).collidepoint(px, py):
+			self._play_click()
+			self.selection_mode = 'general'
+			self.selected_attack = None
+			return True
+
+		# Direct tap on monster sprite in target mode!
+		if self.selection_mode == 'target':
+			sprite_group = self.opponent_sprites if self.selection_side == 'opponent' else self.player_sprites
+			for idx, sp in enumerate(sprite_group.sprites()):
+				if sp.rect.inflate(24, 24).collidepoint(px, py):
+					self._play_click()
+					self.indexes['target'] = idx
+					self._confirm_current_selection()
+					return True
+			return False
+
+		# Direct tap on general icons, attack rows, or switch monster cards
+		for button_index, button_rect in list(self.ui_rects.items()):
+			if button_rect.inflate(12, 8).collidepoint(px, py):
+				self._play_click()
+				self.indexes[self.selection_mode] = button_index
+				self._confirm_current_selection()
+				return True
+		return False
+
 	@global_profiler.profile_func()
 	def input(self, joypad_input):
 		if self.selection_mode and self.current_monster:
 			input_state, just_pressed = self.get_input_state()
 
-			# limiter for menu navigation
 			menu_item_count = 0
 			if self.selection_mode == 'general':
 				menu_item_count = len(BATTLE_CHOICES['limited']) if self.opponent_character else len(BATTLE_CHOICES['full'])
@@ -132,93 +250,23 @@ class Battle:
 			elif self.selection_mode == 'target':
 				menu_item_count = len(self.opponent_sprites) if self.selection_side == 'opponent' else len(self.player_sprites)
 
-			# keyboard input
+			# Keyboard/arrow controls remain 100% supported alongside touch!
 			if just_pressed['down'] and menu_item_count > 0:
+				self._play_click()
 				self.indexes[self.selection_mode] = (self.indexes[self.selection_mode] + 1) % menu_item_count
 			if just_pressed['up'] and menu_item_count > 0:
+				self._play_click()
 				self.indexes[self.selection_mode] = (self.indexes[self.selection_mode] - 1) % menu_item_count
 
 			if just_pressed['A']:
-				# touch input
-				if joypad_input.last_touch_pos:
-					for button_index, button_rect in self.ui_rects.items():
-						if button_rect.collidepoint(joypad_input.last_touch_pos):
-							self.indexes[self.selection_mode] = button_index
-							break # Only select one button per press
-				
-				# switch selection
-				if self.selection_mode == 'switch' and self.available_monsters:
-					new_monster_id, new_monster_object = list(self.available_monsters.items())[self.indexes['switch']]
-					self.current_monster.kill()
-					self.create_monster(new_monster_object, new_monster_id, self.current_monster.pos_index, 'player')
-					self.selection_mode = None
-					self.current_monster = None
-					self.update_all_monsters('resume')
+				self._play_click()
+				self._confirm_current_selection()
 
-				# target selection
-				if self.selection_mode == 'target':
-					sprite_group = self.opponent_sprites if self.selection_side == 'opponent' else self.player_sprites
-					targetable_sprites = {sprite.pos_index: sprite for sprite in sprite_group}
-					if not targetable_sprites:
-						return
-						
-					monster_sprite = targetable_sprites[list(targetable_sprites.keys())[self.indexes['target']]]
-
-					# attack
-					if self.selected_attack:
-						self.current_monster.activate_attack(monster_sprite, self.selected_attack)
-						self.selected_attack, self.current_monster, self.selection_mode = None, None, None
-					else:
-						# catch
-						if not self.opponent_character and monster_sprite.monster.health < monster_sprite.monster.get_stat('max_health') * 0.9:
-							self.monster_data['player'][len(self.monster_data['player'])] = monster_sprite.monster
-							if self.on_catch:
-								self.on_catch(monster_sprite.monster)
-							monster_sprite.delayed_kill(None)
-							self.update_all_monsters('resume')
-						else:
-							TimedSprite(monster_sprite.rect.center, self.monster_frames['ui']['cross'], self.battle_sprites, 1000)
-
-				# attack selection
-				if self.selection_mode == 'attacks':
-					self.selection_mode = 'target'
-					self.selected_attack = self.current_monster.monster.get_abilities(include_all = False)[self.indexes['attacks']]
-					self.selection_side = ATTACK_DATA[self.selected_attack]['target']
-
-				# general selection
-				if self.selection_mode == 'general':
-					if self.indexes['general'] == 0:
-						abilities = self.current_monster.monster.get_abilities(include_all = False)
-						if abilities:
-							self.selection_mode = 'attacks'
-					
-					if self.indexes['general'] == 1:
-						self.current_monster.monster.defending = True
-						self.update_all_monsters('resume')
-						self.current_monster, self.selection_mode = None, None
-						self.indexes['general'] = 0
-					
-					if self.indexes['general'] == 2:
-						active_monsters = [(monster_sprite.index, monster_sprite.monster) for monster_sprite in self.player_sprites]
-						self.available_monsters = {index: monster for index, monster in self.monster_data['player'].items() if (index, monster) not in active_monsters and monster.health > 0}
-						if self.available_monsters:
-							self.selection_mode = 'switch'
-
-					if self.opponent_character: # trainer battle
-						if self.indexes['general'] == 3: # exit
-							self.end_battle(self.opponent_character, was_wild_battle=False, forfeited=True)
-					else: # wild battle
-						if self.indexes['general'] == 3: # catch
-							self.selection_mode = 'target'
-							self.selection_side = 'opponent'
-						if self.indexes['general'] == 4: # exit
-							self.end_battle(None, was_wild_battle=True, forfeited=True)
-				self.indexes = {key: 0 for key in self.indexes}
-			
-			# cancel selection
 			if just_pressed['B']:
+				self._play_click()
 				if self.selection_mode in ('attacks', 'switch', 'target'):
 					self.selection_mode = 'general'
+					self.selected_attack = None
 				else:
 					self.end_battle(self.opponent_character, was_wild_battle=self.opponent_character is None, forfeited=True)
 
@@ -344,14 +392,24 @@ class Battle:
 	# ui 
 	@global_profiler.profile_func()
 	def draw_ui(self):
+		# MUST clear at START of draw_ui (previously cleared at end, breaking ALL battle touch!)
+		self.ui_rects.clear()
 		if self.current_monster:
 			if self.selection_mode == 'general':
 				self.draw_general()
-			if self.selection_mode == 'attacks':
+			elif self.selection_mode == 'attacks':
 				self.draw_attacks()
-			if self.selection_mode == 'switch':
+			elif self.selection_mode == 'switch':
 				self.draw_switch()
-		self.ui_rects.clear()
+			if self.selection_mode in ('attacks', 'switch', 'target'):
+				draw_tactile_btn(self.display_surface, self.back_rect, 'BACK', self.fonts['bold'], bg='#3A4A46', border='#E8C15A', elevation=3, radius=10)
+			if self.selection_mode == 'target':
+				hint = self.fonts['regular'].render('Tap target to confirm!', True, '#F7D26A')
+				hbg = pygame.Rect(0, 0, hint.get_width() + 28, 34)
+				hbg.midtop = (WINDOW_WIDTH // 2, 16)
+				pygame.draw.rect(self.display_surface, '#182C28', hbg, 0, 12)
+				pygame.draw.rect(self.display_surface, '#E8C15A', hbg, 2, 12)
+				self.display_surface.blit(hint, hint.get_rect(center=hbg.center))
 
 	@global_profiler.profile_func()
 	def draw_general(self):
@@ -363,11 +421,8 @@ class Battle:
 				icon_surf = self.monster_frames['scaled_ui'][f"{choice_data['icon']}_highlight"]
 			else:
 				original_icon_surf = self.monster_frames['scaled_ui'][choice_data['icon']]
-				if hasattr(pygame.transform, 'grayscale'):
-					icon_surf = pygame.transform.grayscale(original_icon_surf)
-				else:
-					icon_surf = original_icon_surf.copy()
-					icon_surf.fill((140, 140, 140), special_flags=pygame.BLEND_RGB_MULT)
+				icon_surf = original_icon_surf.copy()
+				icon_surf.set_alpha(155)
 			
 			icon_rect = icon_surf.get_rect(center = self.current_monster.rect.midright + choice_data['pos'] * self.scale)
 			self.display_surface.blit(icon_surf, icon_rect)
