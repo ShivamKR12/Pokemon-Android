@@ -1,5 +1,12 @@
 # Changelog — `Pokemon-Android`
 
+## [2.3.0] - 2027-01-02
+- Added `DISPLAY: IMMERSIVE / FIT` edge-to-edge canvas setting with Android `DisplayCutout` safe-area insets.
+- Fixed missing near-shore water tiles (`bg_chunks` colorkey transparency), filled 304 missing `world.tmx` water cells, added snow/forest perimeter trees & rocks + solid edge walls.
+- Made all houses & hospitals accessible with distinct interiors (`house2.tmx` Caregiver Sage, `house3.tmx` Researcher Bryn, enriched `house.tmx`).
+- Rebalanced starters (Lv 10, fixed Sparchu EP/Finsta ATK/Cleaf moves), EP recovery on Defend (+25%), wild patches, and trainer progression curves.
+- Replaced dark green & gold UI/social icons with warm light meadow cream, sage, sky-teal, and coral palette + standard red/white itch.io icon.
+
 All notable changes to this project are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versioning follows [Semantic Versioning](https://semver.org/).
 

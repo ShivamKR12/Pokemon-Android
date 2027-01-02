@@ -442,3 +442,98 @@ def open_url(url):
     except Exception as e:
         print(f"[LINK] webbrowser.open failed: {e}")
         return False
+
+
+def get_safe_insets(logical_w, logical_h, full_px_w=None, full_px_h=None):
+    """
+    Query Android DisplayCutout / WindowInsets (API 28+) via pyjnius and return
+    (left, top, right, bottom) safe-area margins in logical canvas pixels so
+    HUD pills, controls, and dialogs never collide with camera punch-holes,
+    notches, or rounded corners in true edge-to-edge immersive mode.
+
+    On desktop/CI, set env var PG_SIMULATE_CUTOUT="left,top,right,bottom" (in
+    logical pixels, e.g. "62,0,0,0" for a landscape punch-hole) to test.
+    """
+    import os
+    sim = os.environ.get('PG_SIMULATE_CUTOUT', '').strip()
+    if sim:
+        try:
+            parts = [max(0, int(round(float(x.strip())))) for x in sim.split(',')]
+            if len(parts) == 4:
+                return tuple(parts)
+        except Exception:
+            pass
+
+    left_px = top_px = right_px = bottom_px = 0
+    view_w = view_h = 0
+    try:
+        from jnius import autoclass
+        BuildVersion = autoclass('android.os.Build$VERSION')
+        if BuildVersion.SDK_INT >= 28:
+            PythonActivity = autoclass('org.kivy.android.PythonActivity')
+            activity = PythonActivity.mActivity
+            if activity is not None:
+                decor = activity.getWindow().getDecorView()
+                if decor is not None:
+                    view_w = int(decor.getWidth() or 0)
+                    view_h = int(decor.getHeight() or 0)
+                    insets = decor.getRootWindowInsets()
+                    if insets is not None:
+                        cutout = insets.getDisplayCutout()
+                        if cutout is not None:
+                            left_px = max(left_px, int(cutout.getSafeInsetLeft() or 0))
+                            top_px = max(top_px, int(cutout.getSafeInsetTop() or 0))
+                            right_px = max(right_px, int(cutout.getSafeInsetRight() or 0))
+                            bottom_px = max(bottom_px, int(cutout.getSafeInsetBottom() or 0))
+                        if BuildVersion.SDK_INT >= 30:
+                            try:
+                                WindowInsetsType = autoclass('android.view.WindowInsets$Type')
+                                g = insets.getInsets(WindowInsetsType.displayCutout())
+                                if g is not None:
+                                    left_px = max(left_px, int(g.left or 0))
+                                    top_px = max(top_px, int(g.top or 0))
+                                    right_px = max(right_px, int(g.right or 0))
+                                    bottom_px = max(bottom_px, int(g.bottom or 0))
+                            except Exception:
+                                pass
+    except Exception:
+        pass
+
+    if view_w <= 0 or view_h <= 0:
+        if full_px_w and full_px_h:
+            view_w, view_h = int(full_px_w), int(full_px_h)
+        else:
+            try:
+                info = pygame.display.Info()
+                view_w = max(1, int(info.current_w or logical_w))
+                view_h = max(1, int(info.current_h or logical_h))
+            except Exception:
+                view_w, view_h = logical_w, logical_h
+
+    sx = float(logical_w) / max(1.0, float(view_w))
+    sy = float(logical_h) / max(1.0, float(view_h))
+    return (
+        int(round(left_px * sx)),
+        int(round(top_px * sy)),
+        int(round(right_px * sx)),
+        int(round(bottom_px * sy)),
+    )
+
+
+def enable_android_cutout_mode():
+    """Allow window to render edge-to-edge under camera cutout on Android API 28+."""
+    try:
+        from jnius import autoclass
+        BuildVersion = autoclass('android.os.Build$VERSION')
+        if BuildVersion.SDK_INT < 28:
+            return
+        PythonActivity = autoclass('org.kivy.android.PythonActivity')
+        activity = PythonActivity.mActivity
+        if activity is None:
+            return
+        window = activity.getWindow()
+        params = window.getAttributes()
+        params.layoutInDisplayCutoutMode = 3 if BuildVersion.SDK_INT >= 30 else 1
+        window.setAttributes(params)
+    except Exception:
+        pass

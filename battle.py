@@ -18,12 +18,14 @@ def _move_rect(rect, **kwargs):
 class Battle:
 	# main
 	@global_profiler.profile_func()
-	def __init__(self, player_monsters, opponent_monsters, monster_frames, bg_surf, fonts, end_battle, opponent_character, sounds, get_input_state, on_catch=None):
+	def __init__(self, player_monsters, opponent_monsters, monster_frames, bg_surf, fonts, end_battle, opponent_character, sounds, get_input_state, on_catch=None, safe_insets=(0, 0, 0, 0)):
 		# general
 		self.display_surface = pygame.display.get_surface()
-		self.bg_surf = bg_surf
+		self.dw, self.dh = self.display_surface.get_size()
+		self.safe_insets = tuple(safe_insets) if safe_insets else (0, 0, 0, 0)
+		self.bg_surf = pygame.transform.scale(bg_surf, (self.dw, self.dh)).convert() if bg_surf.get_size() != (self.dw, self.dh) else bg_surf
 		self.monster_frames = monster_frames
-		self.fonts = fonts # player_monsters is a dict of Monster objects, opponent_monsters is a dict of (name, level) tuples
+		self.fonts = fonts
 		self.monster_data = {'player': player_monsters.copy(), 'opponent': opponent_monsters.copy()}
 		self.get_input_state = get_input_state
 		self.battle_over = False
@@ -57,9 +59,25 @@ class Battle:
 			'target' : 0,
 		}
 
+		# Dynamic battle positions respecting DisplayCutout safe area!
+		sl, _st, sr, sb = self.safe_insets
+		ox = (self.dw - WINDOW_WIDTH) * 0.5
+		self.battle_positions = {
+			'left': {
+				'top': (max(120 + sl, WINDOW_WIDTH * 0.28 + ox), self.dh * 0.36),
+				'center': (max(105 + sl, WINDOW_WIDTH * 0.15 + ox), self.dh * 0.55),
+				'bottom': (max(135 + sl, WINDOW_WIDTH * 0.32 + ox), self.dh * 0.72),
+			},
+			'right': {
+				'top': (min(self.dw - 130 - sr, WINDOW_WIDTH * 0.70 + ox), self.dh * 0.36),
+				'center': (min(self.dw - 105 - sr, WINDOW_WIDTH * 0.87 + ox), self.dh * 0.54),
+				'bottom': (min(self.dw - 130 - sr, WINDOW_WIDTH * 0.70 + ox), self.dh * 0.76),
+			},
+		}
+
 		# ui rects for direct touch input (populated cleanly at start of every draw_ui!)
 		self.ui_rects = {}
-		self.back_rect = pygame.Rect(24, WINDOW_HEIGHT - 64, 118, 44)
+		self.back_rect = pygame.Rect(24 + sl, self.dh - 64 - sb, 118, 44)
 		self.available_monsters = {}
 		self._pending_touch_action = None
 
@@ -96,13 +114,13 @@ class Battle:
 		if entity_type == 'player':
 			animation_frames = {state: [pygame.transform.flip(frame, True, False) for frame in frame_list] for state, frame_list in base_frames.items()}
 			outline_frames = {state: [pygame.transform.flip(frame, True, False) for frame in frame_list] for state, frame_list in self.monster_frames['outlines'][monster_object.name].items()}
-			position = list(BATTLE_POSITIONS['left'].values())[position_index]
+			position = list(self.battle_positions['left'].values())[position_index]
 			groups = (self.battle_sprites, self.player_sprites)
 		else:
 			# original frames
 			animation_frames = base_frames
 			outline_frames = self.monster_frames['outlines'][monster_object.name]
-			position = list(BATTLE_POSITIONS['right'].values())[position_index]
+			position = list(self.battle_positions['right'].values())[position_index]
 			groups = (self.battle_sprites, self.opponent_sprites)
 
 		monster_sprite = MonsterSprite(position, animation_frames, groups, monster_object, monster_id, position_index, entity_type, self.apply_attack, self.create_monster)
@@ -177,6 +195,9 @@ class Battle:
 					self.selection_mode = 'attacks'
 			elif self.indexes['general'] == 1:
 				self.current_monster.monster.defending = True
+				# Tactical EP recovery on Defend prevents energy soft-locks in long battles!
+				m_obj = self.current_monster.monster
+				m_obj.energy = min(m_obj.get_stat('max_energy'), m_obj.energy + m_obj.get_stat('max_energy') * 0.25)
 				self.update_all_monsters('resume')
 				self.current_monster, self.selection_mode = None, None
 				self.indexes['general'] = 0
@@ -205,8 +226,8 @@ class Battle:
 			return False
 		if event.type not in (pygame.FINGERUP, pygame.MOUSEBUTTONUP):
 			return False
-		px = event.x * WINDOW_WIDTH if hasattr(event, 'x') else event.pos[0]
-		py = event.y * WINDOW_HEIGHT if hasattr(event, 'y') else event.pos[1]
+		px = event.x * self.dw if hasattr(event, 'x') else event.pos[0]
+		py = event.y * self.dh if hasattr(event, 'y') else event.pos[1]
 
 		# BACK pill in sub-menus
 		if self.selection_mode in ('attacks', 'switch', 'target') and self.back_rect.inflate(14, 14).collidepoint(px, py):
@@ -402,13 +423,13 @@ class Battle:
 			elif self.selection_mode == 'switch':
 				self.draw_switch()
 			if self.selection_mode in ('attacks', 'switch', 'target'):
-				draw_tactile_btn(self.display_surface, self.back_rect, 'BACK', self.fonts['bold'], bg='#3A4A46', border='#E8C15A', elevation=3, radius=10)
+				draw_tactile_btn(self.display_surface, self.back_rect, 'BACK', self.fonts['bold'], bg='#FAFDF5', border='#4E8A6E', text_color='#243C32', elevation=3, radius=10)
 			if self.selection_mode == 'target':
-				hint = self.fonts['regular'].render('Tap target to confirm!', True, '#F7D26A')
+				hint = self.fonts['regular'].render('Tap target to confirm!', True, '#243C32')
 				hbg = pygame.Rect(0, 0, hint.get_width() + 28, 34)
-				hbg.midtop = (WINDOW_WIDTH // 2, 16)
-				pygame.draw.rect(self.display_surface, '#182C28', hbg, 0, 12)
-				pygame.draw.rect(self.display_surface, '#E8C15A', hbg, 2, 12)
+				hbg.midtop = (self.dw // 2, 16 + self.safe_insets[1])
+				pygame.draw.rect(self.display_surface, '#FAFDF5', hbg, 0, 12)
+				pygame.draw.rect(self.display_surface, '#4CA86B', hbg, 2, 12)
 				self.display_surface.blit(hint, hint.get_rect(center=hbg.center))
 
 	@global_profiler.profile_func()

@@ -1,0 +1,76 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<map version="1.10" tiledversion="1.10.1" orientation="orthogonal" renderorder="right-down" width="9" height="12" tilewidth="64" tileheight="64" infinite="0" nextlayerid="11" nextobjectid="40">
+ <tileset firstgid="1" source="../tilesets/world.tsx"/>
+ <tileset firstgid="211" source="../tilesets/objects.tsx"/>
+ <tileset firstgid="242" source="../tilesets/indoor.tsx"/>
+ <layer id="1" name="Terrain" width="9" height="12">
+  <data encoding="csv">
+242,243,243,243,243,243,243,243,244,
+252,253,265,266,253,265,266,253,254,
+262,263,275,276,263,275,276,263,264,
+272,273,273,273,273,273,273,273,274,
+282,245,246,245,246,245,246,245,284,
+282,283,245,283,245,283,245,283,284,
+282,245,246,245,246,245,246,245,284,
+282,283,245,283,245,283,245,283,284,
+282,245,246,245,246,245,246,245,284,
+282,283,245,283,245,283,245,283,284,
+282,245,246,245,246,245,246,245,284,
+292,293,255,256,293,293,293,293,294
+</data>
+ </layer>
+ <layer id="10" name="Terrain Top" width="9" height="12">
+  <data encoding="csv">
+0,0,0,0,0,0,0,0,0,
+0,0,0,0,0,0,0,0,0,
+0,0,0,0,0,0,0,0,0,
+0,0,0,0,0,0,0,0,0,
+0,0,0,0,0,0,0,0,0,
+0,0,322,323,323,324,0,0,0,
+0,0,0,0,0,0,0,0,0,
+0,0,0,0,0,0,0,0,0,
+0,0,0,0,0,0,0,0,0,
+0,0,0,0,0,0,0,0,0,
+0,0,0,0,0,0,0,0,0,
+0,0,0,0,0,0,0,0,0
+</data>
+ </layer>
+ <objectgroup id="2" name="Entities">
+  <object id="1" name="Player" x="193" y="620">
+   <properties>
+    <property name="direction" value="up"/>
+    <property name="pos" value="world"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="2" name="Character" x="288" y="300">
+   <properties>
+    <property name="character_id" value="caregiver"/>
+    <property name="direction" value="down"/>
+    <property name="graphic" value="young_girl"/>
+    <property name="radius" type="int" value="0"/>
+   </properties>
+   <point/>
+  </object>
+ </objectgroup>
+ <objectgroup id="6" name="Coast"/>
+ <objectgroup id="7" name="Water"/>
+ <objectgroup id="8" name="Monsters"/>
+ <objectgroup id="9" name="Collisions">
+  <object id="13" x="-58" y="72" width="122" height="686"/>
+  <object id="14" x="512" y="72" width="84" height="686"/>
+  <object id="15" x="64" y="44" width="448" height="148"/>
+  <object id="16" x="128" y="320" width="256" height="62"/>
+  <object id="17" x="64" y="676" width="92" height="58"/>
+  <object id="18" x="228" y="676" width="284" height="58"/>
+ </objectgroup>
+ <objectgroup id="3" name="Objects"/>
+ <objectgroup id="5" name="Transition">
+  <object id="8" x="160" y="692" width="64" height="16">
+   <properties>
+    <property name="pos" value="house2"/>
+    <property name="target" value="world"/>
+   </properties>
+  </object>
+ </objectgroup>
+</map>

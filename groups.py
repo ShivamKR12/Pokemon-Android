@@ -39,9 +39,13 @@ class AllSprites(pygame.sprite.Group):
 		self._pending = []       # sprites added before rect/z were assigned in __init__
 		self._dynamic = []       # Entity sprites (Player + NPCs)
 		self._bg_chunks = []     # list of (rect, surface) for terrain chunks
+		self._world_bounds = None  # optional (w, h) clamp so camera never exposes void
 
 	def set_bg_chunks(self, chunks):
 		self._bg_chunks = chunks
+
+	def set_world_bounds(self, bounds):
+		self._world_bounds = bounds
 
 	def empty(self):
 		super().empty()
@@ -118,8 +122,8 @@ class AllSprites(pygame.sprite.Group):
 						lst.remove(sprite)
 
 	def _visible_bucket_coords(self, ox, oy):
-		view_w = WINDOW_WIDTH / self.zoom
-		view_h = WINDOW_HEIGHT / self.zoom
+		view_w = self.display_surface.get_width() / self.zoom
+		view_h = self.display_surface.get_height() / self.zoom
 		bx0 = int(ox // _BUCKET_SIZE)
 		bx1 = int((ox + view_w) // _BUCKET_SIZE)
 		by0 = int(oy // _BUCKET_SIZE)
@@ -131,8 +135,9 @@ class AllSprites(pygame.sprite.Group):
 		self._flush_pending()
 		for entity in self._dynamic:
 			entity.update(delta_time, input_state)
-		ox = player.rect.centerx - WINDOW_WIDTH * 0.5 / self.zoom
-		oy = player.rect.centery - WINDOW_HEIGHT * 0.5 / self.zoom
+		dw, dh = self.display_surface.get_size()
+		ox = player.rect.centerx - dw * 0.5 / self.zoom
+		oy = player.rect.centery - dh * 0.5 / self.zoom
 		bx0, bx1, by0, by1, _, _ = self._visible_bucket_coords(ox, oy)
 		seen = set()
 		for bx in range(bx0, bx1 + 1):
@@ -152,8 +157,21 @@ class AllSprites(pygame.sprite.Group):
 		self._flush_pending()
 		self.rendered_sprite_count = 0
 		zoom = self.zoom
-		ox = player.rect.centerx - WINDOW_WIDTH * 0.5 / zoom
-		oy = player.rect.centery - WINDOW_HEIGHT * 0.5 / zoom
+		dw, dh = self.display_surface.get_size()
+		view_w_cur = dw / zoom
+		view_h_cur = dh / zoom
+		ox = player.rect.centerx - view_w_cur * 0.5
+		oy = player.rect.centery - view_h_cur * 0.5
+		if self._world_bounds is not None:
+			bw, bh = self._world_bounds
+			if bw > view_w_cur:
+				ox = max(0.0, min(float(bw - view_w_cur), ox))
+			else:
+				ox = (bw - view_w_cur) * 0.5
+			if bh > view_h_cur:
+				oy = max(0.0, min(float(bh - view_h_cur), oy))
+			else:
+				oy = (bh - view_h_cur) * 0.5
 		self.offset.x = ox
 		self.offset.y = oy
 		shadow_off_x = 40 * zoom

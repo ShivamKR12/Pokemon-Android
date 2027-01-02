@@ -37,19 +37,19 @@ BIOME_ENCOUNTERS = {
 		'common': ('Larvea', 'Pouch'),
 		'uncommon': ('Plumette', 'Cleaf'),
 		'rare': ('Ivieron', 'Draem'),
-		'levels': (6, 13),
+		'levels': (5, 10),
 	},
 	'ice': {
 		'common': ('Finsta', 'Gulfin'),
 		'uncommon': ('Friolera', 'Pluma'),
 		'rare': ('Finiette',),
-		'levels': (12, 21),
+		'levels': (11, 16),
 	},
 	'sand': {
 		'common': ('Sparchu', 'Atrox'),
 		'uncommon': ('Jacana', 'Cindrill'),
 		'rare': ('Charmadillo',),
-		'levels': (15, 24),
+		'levels': (14, 20),
 	},
 }
 
@@ -58,7 +58,7 @@ STARTER_CHOICES = ('Sparchu', 'Finsta', 'Cleaf')
 TRAINER_DATA = {
 	'o1': {
 		'name': 'Scout Leo',
-		'monsters': {0: ('Larvea', 8), 1: ('Cleaf', 10)},
+		'monsters': {0: ('Larvea', 7), 1: ('Pouch', 8)},
 		'dialog': {
 			'default': ['First time leaving the village?', 'Let me warm up your partner!'],
 			'defeated': ['Nice teamwork!', 'Follow the north path for the Plant Gym.']
@@ -70,7 +70,7 @@ TRAINER_DATA = {
 	},
 	'o2': {
 		'name': 'Nomad Kai',
-		'monsters': {0: ('Sparchu', 16), 1: ('Atrox', 18), 2: ('Cindrill', 17)},
+		'monsters': {0: ('Atrox', 8), 1: ('Sparchu', 9)},
 		'dialog': {
 			'default': ['The desert heat tests every trainer.', 'Show me your fire spirit!'],
 			'defeated': ['Your bond outshines the sun.', 'Cinder Basin lies just west!']
@@ -82,7 +82,7 @@ TRAINER_DATA = {
 	},
 	'o3': {
 		'name': 'Traveler Maya',
-		'monsters': {0: ('Pouch', 14), 1: ('Jacana', 15), 2: ('Draem', 14)},
+		'monsters': {0: ('Pouch', 11), 1: ('Jacana', 12)},
 		'dialog': {
 			'default': ['I found rare monsters near the dunes!', 'Want to trade blows?'],
 			'defeated': ['Whoa, well played!', 'Try catching a Sparchu in the sand patches.']
@@ -94,7 +94,7 @@ TRAINER_DATA = {
 	},
 	'o4': {
 		'name': 'Ranger Tobi',
-		'monsters': {0: ('Plumette', 13), 1: ('Ivieron', 15), 2: ('Pouch', 14)},
+		'monsters': {0: ('Larvea', 10), 1: ('Plumette', 11)},
 		'dialog': {
 			'default': ['Only sharp trainers cross Whispering Woods.', 'Ready for a match?'],
 			'defeated': ['Strong form!', 'Leader Moss awaits inside the Plant Sanctuary.']
@@ -106,7 +106,7 @@ TRAINER_DATA = {
 	},
 	'o5': {
 		'name': 'Ace Juno',
-		'monsters': {0: ('Plumette', 16), 1: ('Ivieron', 18), 2: ('Draem', 17)},
+		'monsters': {0: ('Plumette', 13), 1: ('Cleaf', 14)},
 		'dialog': {
 			'default': ['Challenging the three Gym Leaders?', 'Let me see if you are ready!'],
 			'defeated': ['You definitely belong in the Grand Arena!']
@@ -118,7 +118,7 @@ TRAINER_DATA = {
 	},
 	'o6': {
 		'name': 'Angler Finn',
-		'monsters': {0: ('Finsta', 14), 1: ('Gulfin', 16), 2: ('Finsta', 15)},
+		'monsters': {0: ('Finsta', 14), 1: ('Gulfin', 15)},
 		'dialog': {
 			'default': ['The Frostbite waters are teeming with Fins!', 'Battle time!'],
 			'defeated': ['Water types shrug off Fire moves.', 'Keep that in mind at Cinder Basin!']
@@ -130,7 +130,7 @@ TRAINER_DATA = {
 	},
 	'o7': {
 		'name': 'Skier Nora',
-		'monsters': {0: ('Friolera', 19), 1: ('Gulfin', 18), 2: ('Finiette', 21)},
+		'monsters': {0: ('Finsta', 16), 1: ('Friolera', 17)},
 		'dialog': {
 			'default': ['Snowflakes hide the toughest monsters!', 'Let us battle!'],
 			'defeated': ['Brr, I am beat!', 'Collector Mira in the north clinic seeks Friolera.']
@@ -142,7 +142,7 @@ TRAINER_DATA = {
 	},
 	'p1': {
 		'name': 'Gardener Rin',
-		'monsters': {0: ('Larvea', 12), 1: ('Plumette', 13)},
+		'monsters': {0: ('Larvea', 10), 1: ('Plumette', 11)},
 		'dialog': {
 			'default': ['Every leaf here hides a lesson!', 'Begin!'],
 			'defeated': ['Your roots run deep.']
@@ -154,7 +154,7 @@ TRAINER_DATA = {
 	},
 	'p2': {
 		'name': 'Botanist Eli',
-		'monsters': {0: ('Ivieron', 15), 1: ('Cleaf', 14)},
+		'monsters': {0: ('Cleaf', 12), 1: ('Ivieron', 12)},
 		'dialog': {
 			'default': ['Fire burns bright, but patience grows taller!'],
 			'defeated': ['Well trimmed! Keep moving north.']
@@ -166,7 +166,7 @@ TRAINER_DATA = {
 	},
 	'p3': {
 		'name': 'Keeper Sora',
-		'monsters': {0: ('Pluma', 17)},
+		'monsters': {0: ('Ivieron', 14)},
 		'dialog': {
 			'default': ['None pass the canopy unchallenged!'],
 			'defeated': ['Leader Moss is waiting ahead.']
@@ -178,7 +178,7 @@ TRAINER_DATA = {
 	},
 	'p4': {
 		'name': 'Herbalist Luz',
-		'monsters': {0: ('Plumette', 14), 1: ('Ivieron', 16), 2: ('Cleaf', 15)},
+		'monsters': {0: ('Plumette', 13), 1: ('Cleaf', 13)},
 		'dialog': {
 			'default': ['Nature recovers quickly in battle!'],
 			'defeated': ['Splendid! Go claim the Leaf Badge!']
@@ -192,7 +192,7 @@ TRAINER_DATA = {
 		'name': 'Leader Moss',
 		'is_gym_leader': True,
 		'badge': 'leaf',
-		'monsters': {0: ('Cleaf', 16), 1: ('Ivieron', 18), 2: ('Pluma', 20)},
+		'monsters': {0: ('Cleaf', 14), 1: ('Ivieron', 15), 2: ('Plumette', 15)},
 		'rematch_monsters': {0: ('Cleaf', 32), 1: ('Ivieron', 34), 2: ('Pluma', 36)},
 		'dialog': {
 			'default': ['Welcome to Whispering Woods Sanctuary!', 'I am Moss. Defeat me for the Leaf Badge!'],
@@ -205,7 +205,7 @@ TRAINER_DATA = {
 	},
 	'w1': {
 		'name': 'Swimmer Ben',
-		'monsters': {0: ('Finsta', 18), 1: ('Gulfin', 19)},
+		'monsters': {0: ('Finsta', 16), 1: ('Gulfin', 17)},
 		'dialog': {
 			'default': ['Hope you brought warm gear!', 'Let us dive in!'],
 			'defeated': ['You thawed my defenses!']
@@ -217,7 +217,7 @@ TRAINER_DATA = {
 	},
 	'w2': {
 		'name': 'Diver Nia',
-		'monsters': {0: ('Friolera', 20), 1: ('Gulfin', 19)},
+		'monsters': {0: ('Friolera', 17), 1: ('Gulfin', 18)},
 		'dialog': {
 			'default': ['Tides turn fast in battle. Watch closely!'],
 			'defeated': ['Smooth sailing for you!']
@@ -229,7 +229,7 @@ TRAINER_DATA = {
 	},
 	'w3': {
 		'name': 'Sailor Kip',
-		'monsters': {0: ('Finsta', 21), 1: ('Draem', 20)},
+		'monsters': {0: ('Finsta', 18), 1: ('Draem', 18)},
 		'dialog': {
 			'default': ['No ship weathers a Water rush!'],
 			'defeated': ['Whoa, steady helm there!']
@@ -241,7 +241,7 @@ TRAINER_DATA = {
 	},
 	'w4': {
 		'name': 'Scout Ivo',
-		'monsters': {0: ('Gulfin', 21), 1: ('Finiette', 22)},
+		'monsters': {0: ('Gulfin', 18), 1: ('Friolera', 19)},
 		'dialog': {
 			'default': ['Marina trusts only the calmest challengers!'],
 			'defeated': ['Calm and sharp. Go on!']
@@ -253,7 +253,7 @@ TRAINER_DATA = {
 	},
 	'w5': {
 		'name': 'Frost Ava',
-		'monsters': {0: ('Friolera', 22), 1: ('Finiette', 23)},
+		'monsters': {0: ('Friolera', 19), 1: ('Gulfin', 20)},
 		'dialog': {
 			'default': ['Ice cold precision wins the day!'],
 			'defeated': ['Leader Marina is right ahead. Good luck!']
@@ -267,7 +267,7 @@ TRAINER_DATA = {
 		'name': 'Leader Marina',
 		'is_gym_leader': True,
 		'badge': 'wave',
-		'monsters': {0: ('Gulfin', 22), 1: ('Friolera', 24), 2: ('Finiette', 26)},
+		'monsters': {0: ('Finsta', 18), 1: ('Gulfin', 19), 2: ('Friolera', 19)},
 		'rematch_monsters': {0: ('Gulfin', 35), 1: ('Friolera', 36), 2: ('Finiette', 38)},
 		'dialog': {
 			'default': ['Welcome to Frostbite Shore Sanctuary!', 'Show me your tide against my Wave Badge!'],
@@ -280,7 +280,7 @@ TRAINER_DATA = {
 	},
 	'f1': {
 		'name': 'Stoker Zane',
-		'monsters': {0: ('Sparchu', 22), 1: ('Cindrill', 23)},
+		'monsters': {0: ('Sparchu', 20), 1: ('Cindrill', 21)},
 		'dialog': {
 			'default': ['Feel that heat rising? En garde!'],
 			'defeated': ['Phew, you cooled me right down!']
@@ -292,7 +292,7 @@ TRAINER_DATA = {
 	},
 	'f2': {
 		'name': 'Smithy Ana',
-		'monsters': {0: ('Jacana', 23), 1: ('Atrox', 24)},
+		'monsters': {0: ('Jacana', 21), 1: ('Atrox', 22)},
 		'dialog': {
 			'default': ['Forged in flame, unbent in battle!'],
 			'defeated': ['Strong steel!']
@@ -304,7 +304,7 @@ TRAINER_DATA = {
 	},
 	'f3': {
 		'name': 'Ember Eli',
-		'monsters': {0: ('Cindrill', 24), 1: ('Draem', 23)},
+		'monsters': {0: ('Cindrill', 22), 1: ('Draem', 21)},
 		'dialog': {
 			'default': ['Only blaze-masters reach Leader Pyro!'],
 			'defeated': ['You really shine under pressure!']
@@ -316,7 +316,7 @@ TRAINER_DATA = {
 	},
 	'f4': {
 		'name': 'Pyro Tess',
-		'monsters': {0: ('Jacana', 25), 1: ('Charmadillo', 25)},
+		'monsters': {0: ('Jacana', 22), 1: ('Cindrill', 23)},
 		'dialog': {
 			'default': ['Careful—sparks fly fast in this hall!'],
 			'defeated': ['What a blaze!']
@@ -328,7 +328,7 @@ TRAINER_DATA = {
 	},
 	'f5': {
 		'name': 'Asher Cole',
-		'monsters': {0: ('Atrox', 25), 1: ('Cindrill', 26)},
+		'monsters': {0: ('Atrox', 23), 1: ('Cindrill', 23)},
 		'dialog': {
 			'default': ['Ready to face the volcano itself?'],
 			'defeated': ['Impressive!']
@@ -340,7 +340,7 @@ TRAINER_DATA = {
 	},
 	'f6': {
 		'name': 'Blaze Mia',
-		'monsters': {0: ('Jacana', 26), 1: ('Charmadillo', 27)},
+		'monsters': {0: ('Jacana', 24), 1: ('Charmadillo', 24)},
 		'dialog': {
 			'default': ['One last spark before Leader Pyro!'],
 			'defeated': ['Go claim that Ember Badge!']
@@ -354,7 +354,7 @@ TRAINER_DATA = {
 		'name': 'Leader Pyro',
 		'is_gym_leader': True,
 		'badge': 'ember',
-		'monsters': {0: ('Cindrill', 26), 1: ('Jacana', 28), 2: ('Charmadillo', 30)},
+		'monsters': {0: ('Cindrill', 23), 1: ('Jacana', 24), 2: ('Charmadillo', 25)},
 		'rematch_monsters': {0: ('Cindrill', 37), 1: ('Jacana', 38), 2: ('Charmadillo', 40)},
 		'dialog': {
 			'default': ['You conquered Forest and Shore...', 'Now face my blazing Ember Sanctuary!'],
@@ -369,7 +369,7 @@ TRAINER_DATA = {
 		'name': 'Wanderer Rhea',
 		'is_gym_leader': True,
 		'badge': 'gold',
-		'monsters': {0: ('Finiette', 32, True), 1: ('Pluma', 33), 2: ('Charmadillo', 34)},
+		'monsters': {0: ('Finiette', 28, True), 1: ('Pluma', 29), 2: ('Charmadillo', 30)},
 		'rematch_monsters': {0: ('Finiette', 40, True), 1: ('Pluma', 41), 2: ('Charmadillo', 42)},
 		'dialog': {
 			'default': ['You found my secret clearing!', 'Beat my team for the Golden Badge & Shiny Charm!'],
@@ -383,7 +383,7 @@ TRAINER_DATA = {
 	'champion': {
 		'name': 'Champion Vance',
 		'is_champion': True,
-		'monsters': {0: ('Pluma', 30), 1: ('Finiette', 32), 2: ('Jacana', 33), 3: ('Charmadillo', 35, True)},
+		'monsters': {0: ('Pluma', 27), 1: ('Finiette', 28), 2: ('Jacana', 29), 3: ('Charmadillo', 31, True)},
 		'dialog': {
 			'default': ['All three badges gleam on your case!', 'Show the Archipelago a new Champion!'],
 			'defeated': ['Unbelievable... A new Champion is born!']
@@ -416,6 +416,24 @@ TRAINER_DATA = {
 		'is_npc': True,
 		'dialog': {'default': ['I am searching for a Friolera from Frostbite Shore!'], 'defeated': None},
 		'directions': ['left'],
+		'look_around': False,
+		'defeated': False,
+		'biome': None
+	},
+	'caregiver': {
+		'name': 'Caregiver Sage',
+		'is_npc': True,
+		'dialog': {'default': ['Welcome to our cottage!'], 'defeated': None},
+		'directions': ['down'],
+		'look_around': False,
+		'defeated': False,
+		'biome': None
+	},
+	'researcher': {
+		'name': 'Researcher Bryn',
+		'is_npc': True,
+		'dialog': {'default': ['Welcome to Alpine Lodge!'], 'defeated': None},
+		'directions': ['down'],
 		'look_around': False,
 		'defeated': False,
 		'biome': None
@@ -487,9 +505,9 @@ MONSTER_DATA = {
 	'Sparchu': {
 		'stats': {
 			'element': 'fire', 
-			'max_health': 15, 
-			'max_energy': 7, 
-			'attack': 3, 
+			'max_health': 18, 
+			'max_energy': 16, 
+			'attack': 3.8, 
 			'defense': 8, 
 			'recovery': 1.1, 
 			'speed': 1
@@ -505,9 +523,9 @@ MONSTER_DATA = {
 	'Cindrill': {
 		'stats': {
 			'element': 'fire', 
-			'max_health': 18, 
-			'max_energy': 10, 
-			'attack': 3.5, 
+			'max_health': 21, 
+			'max_energy': 19, 
+			'attack': 4.2, 
 			'defense': 10, 
 			'recovery': 1.2, 
 			'speed': 1.1
@@ -523,9 +541,9 @@ MONSTER_DATA = {
 	'Charmadillo': {
 		'stats': {
 			'element': 'fire', 
-			'max_health': 29, 
-			'max_energy': 12, 
-			'attack': 4, 
+			'max_health': 30, 
+			'max_energy': 22, 
+			'attack': 4.8, 
 			'defense': 17, 
 			'recovery': 1.35, 
 			'speed': 1.1
@@ -542,9 +560,9 @@ MONSTER_DATA = {
 	'Finsta': {
 		'stats': {
 			'element': 'water', 
-			'max_health': 13, 
-			'max_energy': 17, 
-			'attack': 2, 
+			'max_health': 17, 
+			'max_energy': 18, 
+			'attack': 3.4, 
 			'defense': 8, 
 			'recovery': 1.5, 
 			'speed': 1.8
@@ -561,9 +579,9 @@ MONSTER_DATA = {
 	'Gulfin': {
 		'stats': {
 			'element': 'water', 
-			'max_health': 18, 
-			'max_energy': 20, 
-			'attack': 3, 
+			'max_health': 21, 
+			'max_energy': 21, 
+			'attack': 4.0, 
 			'defense': 10, 
 			'recovery': 1.8, 
 			'speed': 2
@@ -580,9 +598,9 @@ MONSTER_DATA = {
 	'Finiette': {
 		'stats': {
 			'element': 'water', 
-			'max_health': 27, 
-			'max_energy': 23, 
-			'attack': 4, 
+			'max_health': 28, 
+			'max_energy': 24, 
+			'attack': 4.8, 
 			'defense': 17, 
 			'recovery': 2, 
 			'speed': 2.5
@@ -667,16 +685,17 @@ MONSTER_DATA = {
 	'Cleaf': {
 		'stats': {
 			'element': 'plant', 
-			'max_health': 18, 
+			'max_health': 19, 
 			'max_energy': 20, 
-			'attack': 3, 
+			'attack': 3.6, 
 			'defense': 10, 
 			'recovery': 1.7, 
 			'speed': 1.6
 		},
 		'abilities': {
 			0: 'scratch', 
-			5: 'heal'
+			5: 'spark',
+			14: 'heal'
 		},
 		'evolve': None
 	},
@@ -730,8 +749,8 @@ ATTACK_DATA = {
 	},
 	'heal': {
 		'target': 'player',   
-		'amount': -1.2, 
-		'cost': 25, 
+		'amount': -1.5, 
+		'cost': 18, 
 		'element': 'plant',  
 		'animation': 'green'
 	},
@@ -744,15 +763,15 @@ ATTACK_DATA = {
 	},
 	'spark': {
 		'target': 'opponent', 
-		'amount': 1.1,  
-		'cost': 20, 
+		'amount': 1.4,  
+		'cost': 12, 
 		'element': 'fire',   
 		'animation': 'fire'
 	},
 	'scratch': {
 		'target': 'opponent', 
-		'amount': 1.2,  
-		'cost': 20, 
+		'amount': 1.3,  
+		'cost': 10, 
 		'element': 'normal', 
 		'animation': 'scratch'
 	},
@@ -772,8 +791,8 @@ ATTACK_DATA = {
 	},
 	'explosion': {
 		'target': 'opponent', 
-		'amount': 2,    
-		'cost': 90, 
+		'amount': 2.2,  
+		'cost': 45, 
 		'element': 'fire',   
 		'animation': 'explosion'
 	},

@@ -23,11 +23,10 @@ def _wrap_text(text, font, max_width):
 
 class DialogTree:
     """
-    Classic bottom RPG dialogue panel supporting:
-    - Speaker name badge + word-wrapped emerald/gold box
-    - Crisp typewriter text reveal (tap / A finishes line instantly)
-    - Multi-option branching choice buttons (touch tap OR D-pad/joystick + A)
-    - Seamless fallback to linear character.get_dialog() lines
+    Warm light-meadow RPG dialogue panel matching the game's bright pixel art:
+    - Cream parchment card with soft sage border & gentle elevation shadow
+    - Crisp speaker badge pill, typewriter text reveal, and touch-friendly choices
+    - Cutout-safe margins on dynamic edge-to-edge canvas widths!
     """
 
     @global_profiler.profile_func()
@@ -44,6 +43,7 @@ class DialogTree:
         on_action=None,
         title_font=None,
         click_sound=None,
+        safe_insets=(0, 0, 0, 0),
     ):
         self.display_surface = pygame.display.get_surface()
         self.player = player
@@ -55,21 +55,25 @@ class DialogTree:
         self.get_input = get_input
         self.on_action = on_action
         self.click_sound = click_sound
+        self.safe_insets = tuple(safe_insets) if safe_insets else (0, 0, 0, 0)
 
         self.speaker = character.character_data.get('name', 'Trainer') if character else ''
         self.nodes = nodes
         self.current_node_id = start_node if nodes and start_node in nodes else None
         self.pending_action = None
 
-        # Layout
-        self.box_rect = pygame.Rect(42, WINDOW_HEIGHT - 166, WINDOW_WIDTH - 84, 146)
+        dw, dh = self.display_surface.get_size()
+        sl, _st, sr, sb = self.safe_insets
+        box_w = min(920, dw - 84 - sl - sr)
+        box_x = sl + (dw - sl - sr - box_w) // 2
+        self.box_rect = pygame.Rect(box_x, dh - 166 - sb, box_w, 146)
         self.choice_rects = []
         self.choice_index = 0
         self.pressed_choice = -1
 
         self.dialog_timer = Timer(220, autostart=True)
         self._chars_shown = 0.0
-        self._type_speed = 62.0  # chars/sec
+        self._type_speed = 62.0
         self._last_tick = pygame.time.get_ticks()
 
         if self.current_node_id is not None:
@@ -124,12 +128,10 @@ class DialogTree:
             self.dialog_timer.activate()
             return
 
-        # Last line: if choices are active, confirm highlighted choice
         if self.choices:
             self._select_choice(self.choice_index)
             return
 
-        # Otherwise finish this dialog
         self._play_click()
         node_action = self.nodes[self.current_node_id].get('action') if self.current_node_id else None
         if node_action and self.on_action:
@@ -160,8 +162,9 @@ class DialogTree:
             self.end_dialog(self.character)
 
     def handle_touch(self, event):
-        px = event.x * WINDOW_WIDTH if hasattr(event, 'x') else event.pos[0]
-        py = event.y * WINDOW_HEIGHT if hasattr(event, 'y') else event.pos[1]
+        dw, dh = self.display_surface.get_size()
+        px = event.x * dw if hasattr(event, 'x') else event.pos[0]
+        py = event.y * dh if hasattr(event, 'y') else event.pos[1]
         show_choices = self._on_last_line() and self._line_fully_revealed() and bool(self.choices)
 
         if event.type in (pygame.FINGERDOWN, pygame.MOUSEBUTTONDOWN):
@@ -202,7 +205,6 @@ class DialogTree:
                 self._play_click()
                 self.dialog_timer.activate()
             elif jp.get('B'):
-                # Allow quick exit with B when a Cancel/Leave choice exists
                 for i, ch in enumerate(self.choices):
                     if ch.get('is_cancel'):
                         self._select_choice(i)
@@ -214,27 +216,27 @@ class DialogTree:
             self._advance()
 
     def draw(self):
-        # 1. Bottom RPG panel (shadow + emerald fill + gold frame)
+        # 1. Warm cream RPG panel with soft sage border & gentle light shadow
         shadow_rect = self.box_rect.move(0, 5)
-        pygame.draw.rect(self.display_surface, (8, 18, 15), shadow_rect, 0, 16)
-        pygame.draw.rect(self.display_surface, '#182C28', self.box_rect, 0, 16)
-        pygame.draw.rect(self.display_surface, '#E8C15A', self.box_rect, 3, 16)
+        pygame.draw.rect(self.display_surface, (164, 192, 168), shadow_rect, 0, 16)
+        pygame.draw.rect(self.display_surface, '#FAFDF5', self.box_rect, 0, 16)
+        pygame.draw.rect(self.display_surface, '#4E8A6E', self.box_rect, 3, 16)
 
-        # 2. Speaker nameplate pill
+        # 2. Fresh meadow-green speaker nameplate pill
         if self.speaker:
-            sp_surf = self.title_font.render(self.speaker, True, '#182C28')
+            sp_surf = self.title_font.render(self.speaker, True, '#FFFFFF')
             sp_rect = pygame.Rect(self.box_rect.left + 18, self.box_rect.top - 22, sp_surf.get_width() + 28, 34)
-            pygame.draw.rect(self.display_surface, '#E8C15A', sp_rect, 0, 10)
-            pygame.draw.rect(self.display_surface, '#182C28', sp_rect, 2, 10)
+            pygame.draw.rect(self.display_surface, '#4CA86B', sp_rect, 0, 10)
+            pygame.draw.rect(self.display_surface, '#FFFFFF', sp_rect, 2, 10)
             self.display_surface.blit(sp_surf, sp_surf.get_rect(center=sp_rect.center))
 
-        # 3. Word-wrapped typewriter message
+        # 3. Crisp dark-sage word-wrapped typewriter message
         cur_line = self.dialog_lines[self.dialog_index]
         shown_text = cur_line[:int(self._chars_shown)]
         wrapped = _wrap_text(shown_text, self.font, self.box_rect.width - 56)
         y = self.box_rect.top + 26
         for line in wrapped[:3]:
-            surf = self.font.render(line, True, '#F4FEFA')
+            surf = self.font.render(line, True, '#243C32')
             self.display_surface.blit(surf, (self.box_rect.left + 26, y))
             y += surf.get_height() + 6
 
@@ -243,22 +245,23 @@ class DialogTree:
         if self._line_fully_revealed() and not show_choices:
             bob = 3 if (pygame.time.get_ticks() // 280) % 2 == 0 else 0
             cx, cy = self.box_rect.right - 30, self.box_rect.bottom - 22 + bob
-            pygame.draw.polygon(self.display_surface, '#F7D26A', [(cx - 8, cy - 6), (cx + 8, cy - 6), (cx, cy + 6)])
+            pygame.draw.polygon(self.display_surface, '#4CA86B', [(cx - 8, cy - 6), (cx + 8, cy - 6), (cx, cy + 6)])
 
-        # 5. Branching choice buttons stacked neatly above the right side of the box
+        # 5. Warm light branching choice buttons stacked neatly above the right side
         self.choice_rects = []
         if show_choices:
             bw = 320
-            bh = 46
-            gap = 10
+            bh = 42
+            gap = 9
             total_h = len(self.choices) * bh + max(0, len(self.choices) - 1) * gap
-            start_y = self.box_rect.top - total_h - 14
+            start_y = self.box_rect.top - total_h - 20
             rx = self.box_rect.right - bw - 8
             for i, ch in enumerate(self.choices):
                 rect = pygame.Rect(rx, start_y + i * (bh + gap), bw, bh)
                 selected = (i == self.choice_index)
-                bg = '#2B7A5E' if selected else '#203F4B'
-                border = '#F7D26A' if selected else '#8FD8B5'
+                bg = '#4CA86B' if selected else '#F3F9EE'
+                border = '#327A4B' if selected else '#6AA182'
+                tc = '#FFFFFF' if selected else '#264236'
                 draw_tactile_btn(
                     self.display_surface,
                     rect,
@@ -266,7 +269,7 @@ class DialogTree:
                     self.title_font,
                     bg=bg,
                     border=border,
-                    text_color='#FFFFFF',
+                    text_color=tc,
                     elevation=3,
                     pressed=(i == self.pressed_choice),
                     radius=10,

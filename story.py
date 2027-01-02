@@ -36,7 +36,7 @@ def roll_wild_monsters(biome, badges_count=0, has_shiny_charm=False):
     return result
 
 
-# Verified clear spawn injections (keeps .tmx files untouched and intact!)
+# Verified clear spawn injections (keeps story NPCs cleanly placed!)
 EXTRA_NPCS = {
     'house': [
         {'character_id': 'alder', 'graphic': 'straw', 'pos': (288, 320), 'direction': 'down', 'radius': 0},
@@ -52,11 +52,11 @@ EXTRA_NPCS = {
 
 # Perimeter bounds for arena.tmx (which ships with 0 collision objects)
 ARENA_WALLS = [
-    (290, 620, 60, 1400),   # left wall
-    (1060, 620, 60, 1400),  # right wall
-    (290, 620, 830, 60),    # top wall
-    (290, 1990, 355, 60),   # bottom left
-    (760, 1990, 360, 60),   # bottom right
+    (290, 620, 60, 1400),
+    (1060, 620, 60, 1400),
+    (290, 620, 830, 60),
+    (290, 1990, 355, 60),
+    (760, 1990, 360, 60),
 ]
 
 
@@ -86,7 +86,7 @@ def build_dialog_nodes(game, character):
                 'after_pick': {
                     'speaker': 'Prof. Alder',
                     'text': [
-                        'A wonderful choice! Step outside to meet the Arena Herald.',
+                        'A wonderful choice! Step outside to meet Scout Leo on the west path.',
                         'Whispering Woods Sanctuary lies north. Good luck, trainer!',
                     ],
                 },
@@ -106,8 +106,8 @@ def build_dialog_nodes(game, character):
                 'tips': {
                     'speaker': 'Prof. Alder',
                     'text': [
-                        'Forest patches hold Plant types, Ice hides Water types, and Sand hides Fire types!',
-                        'Keep an eye out for rare gleaming Shiny monsters too.',
+                        'Order: Whispering Woods (Plant) -> Frostbite Shore (Water) -> Cinder Basin (Fire).',
+                        'Remember: Defending in battle also restores energy!',
                     ],
                 },
                 'healed': {
@@ -128,7 +128,57 @@ def build_dialog_nodes(game, character):
             'healed': {'speaker': 'Prof. Alder', 'text': ['Your team is at full strength!']},
         }
 
-    # 2. Arena Herald (outside house.tmx)
+    # 2. Caregiver Sage (house2.tmx — Home Village West Green Cottage)
+    if cid == 'caregiver':
+        return {
+            'start': {
+                'speaker': 'Caregiver Sage',
+                'text': ['Welcome to our cottage! Want a warm cup of tea and a quick battle tip?'],
+                'choices': [
+                    {'label': 'Rest & Heal team', 'action': 'heal_party', 'next': 'healed'},
+                    {'label': 'Type Matchups', 'next': 'types'},
+                    {'label': 'See you later', 'is_cancel': True},
+                ],
+            },
+            'healed': {
+                'speaker': 'Caregiver Sage',
+                'text': ['All freshened up! Have a wonderful adventure!'],
+            },
+            'types': {
+                'speaker': 'Caregiver Sage',
+                'text': [
+                    'Fire beats Plant, Plant beats Water, and Water beats Fire (2x damage!).',
+                    'Defend anytime to guard damage AND recover 25% of your monster energy.',
+                ],
+            },
+        }
+
+    # 3. Researcher Bryn (house3.tmx — Snow Village Alpine Lodge)
+    if cid == 'researcher':
+        return {
+            'start': {
+                'speaker': 'Researcher Bryn',
+                'text': ['Brr! Welcome to Alpine Lodge overlooking Frostbite Shore.'],
+                'choices': [
+                    {'label': 'Warm up & Heal', 'action': 'heal_party', 'next': 'healed'},
+                    {'label': 'Shiny & Rare tips', 'next': 'shiny'},
+                    {'label': 'Goodbye', 'is_cancel': True},
+                ],
+            },
+            'healed': {
+                'speaker': 'Researcher Bryn',
+                'text': ['Warm cocoa did the trick—your party is back to 100%!'],
+            },
+            'shiny': {
+                'speaker': 'Researcher Bryn',
+                'text': [
+                    'Rare gleaming Shiny monsters have +10% bonus stats!',
+                    'Find Wanderer Rhea in the southern dunes to earn the Shiny Charm.',
+                ],
+            },
+        }
+
+    # 4. Arena Herald (outside house.tmx)
     if cid == 'herald':
         if m_cnt < 3:
             left = ', '.join(missing_main_badges(badges))
@@ -159,7 +209,7 @@ def build_dialog_nodes(game, character):
             },
         }
 
-    # 3. Nurse Joy (hospital.tmx & hospital2.tmx)
+    # 5. Nurse Joy (hospital.tmx & hospital2.tmx)
     if character.is_nurse:
         return {
             'start': {
@@ -181,7 +231,7 @@ def build_dialog_nodes(game, character):
             },
         }
 
-    # 4. Collector Mira (hospital2.tmx) — Side Quest #2 (Friolera -> Shiny Draem!)
+    # 6. Collector Mira (hospital2.tmx) — Side Quest #2 (Friolera -> Shiny Draem!)
     if cid == 'collector':
         if flags.get('collector_done'):
             return {
@@ -215,7 +265,7 @@ def build_dialog_nodes(game, character):
             },
         }
 
-    # 5. Gym Leaders & Secret Golden Badge Trainer (rematch branching after defeat!)
+    # 7. Gym Leaders & Secret Golden Badge Trainer (rematch branching after defeat!)
     if cid in ('px', 'wx', 'fx', 'golden_trainer') and character.character_data.get('defeated'):
         name = character.character_data.get('name', 'Leader')
         b_id = character.character_data.get('badge')
@@ -240,16 +290,17 @@ def build_dialog_nodes(game, character):
 
 
 def draw_badge_banner(surface, badge_id, badge_surfs, fonts, elapsed_ms):
-    """Draw a celebratory pixel-art badge earned banner overlay."""
+    """Draw a warm cream & sage celebratory badge earned banner overlay (no dark green/gold!)."""
     bdata = BADGE_DATA.get(badge_id)
     if not bdata:
         return
-    cx, cy = WINDOW_WIDTH // 2, WINDOW_HEIGHT // 2 - 20
+    dw, dh = surface.get_size()
+    cx, cy = dw // 2, dh // 2 - 20
     panel = pygame.Rect(0, 0, 440, 180)
     panel.center = (cx, cy)
-    pygame.draw.rect(surface, (10, 22, 18), panel.move(0, 6), 0, 18)
-    pygame.draw.rect(surface, '#182C28', panel, 0, 18)
-    pygame.draw.rect(surface, '#F7D26A', panel, 4, 18)
+    pygame.draw.rect(surface, (164, 194, 170), panel.move(0, 6), 0, 18)
+    pygame.draw.rect(surface, '#FAFDF5', panel, 0, 18)
+    pygame.draw.rect(surface, '#4CA86B', panel, 4, 18)
 
     bsurf = badge_surfs.get(badge_id)
     if bsurf is not None:
@@ -257,26 +308,29 @@ def draw_badge_banner(surface, badge_id, badge_surfs, fonts, elapsed_ms):
         surface.blit(big, big.get_rect(midleft=(panel.left + 32, panel.centery)))
 
     tx = panel.left + 138
-    hdr = fonts['small'].render('BADGE EARNED!', True, '#F7D26A')
-    nm = fonts['bold'].render(bdata['name'], True, COLORS['white'])
-    sub = fonts['regular'].render(bdata['gym'], True, '#CFE6D8')
+    hdr = fonts['small'].render('BADGE EARNED!', True, '#D94B43')
+    nm = fonts['bold'].render(bdata['name'], True, '#243C32')
+    sub = fonts['regular'].render(bdata['gym'], True, '#4E7A66')
     surface.blit(hdr, (tx, panel.top + 38))
     surface.blit(nm, (tx, panel.top + 66))
     surface.blit(sub, (tx, panel.top + 104))
-    hint = fonts['small'].render('Tap to continue', True, '#9AD1D4')
+    hint = fonts['small'].render('Tap to continue', True, '#5B8898')
     surface.blit(hint, hint.get_rect(bottomright=(panel.right - 20, panel.bottom - 16)))
 
 
 def draw_ending_screen(surface, game, fonts, scroll_y):
-    """Draw Hall of Fame summary + earned badges + rolling credits."""
-    surface.fill('#0E1E1A')
-    cx = WINDOW_WIDTH // 2
+    """Draw airy warm-cream Hall of Fame summary + earned badges + credits."""
+    surface.fill('#EFF6E8')
+    dw, dh = surface.get_size()
+    cx = dw // 2
 
-    # Header
-    title = fonts['big'].render('CHAMPION!', True, '#F7D26A')
-    surface.blit(title, title.get_rect(center=(cx, 66)))
+    title = fonts['big'].render('CHAMPION!', True, '#D94B43')
+    t_sh = fonts['big'].render('CHAMPION!', True, '#FFFFFF')
+    t_rect = title.get_rect(center=(cx, 66))
+    surface.blit(t_sh, t_rect.move(3, 3))
+    surface.blit(title, t_rect)
 
-    sub = fonts['regular'].render('Verdant Archipelago Hall of Fame', True, '#CFE6D8')
+    sub = fonts['regular'].render('Verdant Archipelago Hall of Fame', True, '#3D6B56')
     surface.blit(sub, sub.get_rect(center=(cx, 114)))
 
     # Earned Badges row
@@ -286,8 +340,8 @@ def draw_ending_screen(surface, game, fonts, scroll_y):
         earned = bid in game.badges
         slot = pygame.Rect(0, 0, 72, 72)
         slot.center = (x0 + i * 92, 178)
-        pygame.draw.rect(surface, '#182C28', slot, 0, 12)
-        pygame.draw.rect(surface, '#F7D26A' if earned else '#3B4F49', slot, 3, 12)
+        pygame.draw.rect(surface, '#FAFDF5', slot, 0, 12)
+        pygame.draw.rect(surface, '#4CA86B' if earned else '#C5D4C2', slot, 3, 12)
         bsurf = game.badge_surfs.get(bid)
         if bsurf is not None:
             spr = pygame.transform.scale(bsurf, (52, 52))
@@ -298,7 +352,7 @@ def draw_ending_screen(surface, game, fonts, scroll_y):
             else:
                 surface.blit(spr, spr.get_rect(center=slot.center))
 
-    # Team strip (up to 6 monsters, wider cards + real shiny icons!)
+    # Team strip (up to 6 monsters)
     team = list(game.player_monsters.values())[:6]
     card_w = 122
     gap = 12
@@ -308,32 +362,29 @@ def draw_ending_screen(surface, game, fonts, scroll_y):
         box = pygame.Rect(0, 0, card_w, 112)
         box.center = (tx0 + i * (card_w + gap), 288)
         is_sh = bool(getattr(m, 'is_shiny', False))
-        pygame.draw.rect(surface, '#1A352E', box, 0, 12)
-        pygame.draw.rect(surface, '#F7D26A' if is_sh else '#64A990', box, 2, 12)
+        pygame.draw.rect(surface, '#FAFDF5', box, 0, 12)
+        pygame.draw.rect(surface, '#4E9EC2' if is_sh else '#6AA182', box, 2, 12)
         icon = get_shiny_icon(game.monster_frames, m.name) if is_sh else game.monster_frames['icons'].get(m.name)
         if icon is not None:
             spr = pygame.transform.scale(icon, (50, 50))
             surface.blit(spr, spr.get_rect(center=(box.centerx, box.top + 38)))
         nm_txt = m.display_name if is_sh else m.name
-        nm = fonts['small'].render(nm_txt, True, '#F7D26A' if is_sh else '#FFFFFF')
-        lv = fonts['small'].render(f'Lv {m.level}', True, '#CFE6D8')
+        nm = fonts['small'].render(nm_txt, True, '#2C6E8F' if is_sh else '#243C32')
+        lv = fonts['small'].render(f'Lv {m.level}', True, '#4E7A66')
         surface.blit(nm, nm.get_rect(center=(box.centerx, box.bottom - 30)))
         surface.blit(lv, lv.get_rect(center=(box.centerx, box.bottom - 13)))
 
-    # Stats bar
     st = game.stats
     stats_line = (
         f"Badges: {len(game.badges)}/4    •    Battles Won: {st.get('battles_won', 0)}    •    "
         f"Caught: {st.get('monsters_caught', 0)}    •    Shinies: {st.get('shinies_caught', 0)}"
     )
-    ssurf = fonts['regular'].render(stats_line, True, '#E8C15A')
+    ssurf = fonts['regular'].render(stats_line, True, '#2D5944')
     surface.blit(ssurf, ssurf.get_rect(center=(cx, 376)))
 
-    # Rolling credits snippet
-    credits = fonts['small'].render('Created by ShivamKR12  •  Built with Python & Pygame-CE', True, '#9AD1D4')
+    credits = fonts['small'].render('Created by ShivamKR12  •  Built with Python & Pygame-CE', True, '#5B8898')
     surface.blit(credits, credits.get_rect(center=(cx, 414)))
 
-    # Tactile Continue button
     btn_rect = pygame.Rect(cx - 140, 444, 280, 54)
-    draw_tactile_btn(surface, btn_rect, 'MAIN MENU', fonts['bold'], bg='#276B53', border='#F7D26A')
+    draw_tactile_btn(surface, btn_rect, 'MAIN MENU', fonts['bold'], bg='#4CA86B', border='#327A4B')
     return btn_rect

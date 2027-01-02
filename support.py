@@ -67,13 +67,13 @@ def get_shiny_icon(monster_frames, name):
 	return shiny
 
 
-def draw_tactile_btn(surface, rect, label, font, bg='#276B53', border='#E8C15A', text_color='#FFFFFF', elevation=4, pressed=False, radius=12):
-	"""Draw a tactile 3D RPG button with bottom bevel and optional pressed sink."""
+def draw_tactile_btn(surface, rect, label, font, bg='#4CA86B', border='#327A4B', text_color='#FFFFFF', elevation=4, pressed=False, radius=12):
+	"""Draw a warm, light-friendly tactile 3D button with soft bevel lip and pressed sink."""
 	bg_c = pygame.Color(bg) if not isinstance(bg, pygame.Color) else bg
-	shadow_c = pygame.Color(max(0, bg_c.r - 36), max(0, bg_c.g - 36), max(0, bg_c.b - 36))
+	shadow_c = pygame.Color(max(0, bg_c.r - 34), max(0, bg_c.g - 32), max(0, bg_c.b - 28))
 	if pressed:
 		face_rect = rect.move(0, elevation)
-		face_c = pygame.Color(min(255, bg_c.r + 22), min(255, bg_c.g + 22), min(255, bg_c.b + 22))
+		face_c = pygame.Color(min(255, bg_c.r + 18), min(255, bg_c.g + 18), min(255, bg_c.b + 16))
 	else:
 		lip_rect = pygame.Rect(rect.left, rect.top + elevation, rect.width, rect.height)
 		pygame.draw.rect(surface, shadow_c, lip_rect, 0, radius)
@@ -81,7 +81,10 @@ def draw_tactile_btn(surface, rect, label, font, bg='#276B53', border='#E8C15A',
 		face_c = bg_c
 
 	pygame.draw.rect(surface, face_c, face_rect, 0, radius)
-	pygame.draw.rect(surface, border, face_rect, 3, radius)
+	sheen = pygame.Rect(face_rect.left + 6, face_rect.top + 3, max(1, face_rect.width - 12), max(3, face_rect.height // 4))
+	sheen_c = pygame.Color(min(255, face_c.r + 22), min(255, face_c.g + 22), min(255, face_c.b + 20))
+	pygame.draw.rect(surface, sheen_c, sheen, 0, max(4, radius - 4))
+	pygame.draw.rect(surface, border, face_rect, 2, radius)
 	txt = font.render(label, True, text_color)
 	surface.blit(txt, txt.get_rect(center=face_rect.center))
 	return rect

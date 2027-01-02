@@ -17,19 +17,20 @@ class Button(pygame.sprite.Sprite):
 
 class JoyPad:
     """
-    Dual-mode, left/right-mirrored Pokemon RPG touch controls:
+    Dual-mode, left/right-mirrored, cutout-safe light meadow touch controls:
       - control_mode: 'joystick' (floating analog stick) OR 'dpad' (classic 4-arrow keys)
       - control_side: 'left' (move left, A/B right) OR 'right' (move right, A/B left)
-    Works simultaneously with physical keyboard/arrow keys!
-    Hidden cleanly during battles (only top II pause pill stays visible).
+      - safe_insets: (left, top, right, bottom) from Android DisplayCutout API
+    Harmonized in frosted cream & sage green to blend with bright overworld art!
     """
 
     @global_profiler.profile_func()
-    def __init__(self, font, control_mode='joystick', control_side='left'):
+    def __init__(self, font, control_mode='joystick', control_side='left', safe_insets=(0, 0, 0, 0)):
         self.display_surface = pygame.display.get_surface()
         self.font = font
         self.control_mode = control_mode if control_mode in ('joystick', 'dpad') else 'joystick'
         self.control_side = control_side if control_side in ('left', 'right') else 'left'
+        self.safe_insets = tuple(safe_insets) if safe_insets else (0, 0, 0, 0)
 
         self.input_state = {
             'up': False, 'down': False, 'left': False, 'right': False,
@@ -42,10 +43,10 @@ class JoyPad:
         self.button_fingers = {}
         self.last_touch_pos = None
 
-        # Layout metrics scaled safely inside 960x540
-        self.btn_r = max(34, int(min(WINDOW_WIDTH, WINDOW_HEIGHT) * 0.082))
+        # Layout metrics scaled safely inside logical height
+        self.btn_r = max(34, int(WINDOW_HEIGHT * 0.082))
         self.btn_d = self.btn_r * 2
-        self.joy_base_r = max(58, int(min(WINDOW_WIDTH, WINDOW_HEIGHT) * 0.145))
+        self.joy_base_r = max(58, int(WINDOW_HEIGHT * 0.145))
         self.joy_knob_r = max(24, int(self.joy_base_r * 0.42))
 
         self.buttons = pygame.sprite.Group()
@@ -53,83 +54,98 @@ class JoyPad:
         self._build_surfaces()
         self._build_buttons()
 
+    def set_display(self, display_surface, safe_insets=(0, 0, 0, 0)):
+        self.display_surface = display_surface
+        self.safe_insets = tuple(safe_insets) if safe_insets else (0, 0, 0, 0)
+        self.release_all()
+        self._build_buttons()
+
+    def _canvas_size(self):
+        return self.display_surface.get_size()
+
     def _build_surfaces(self):
         bd = self.joy_base_r * 2 + 6
         self.joy_base_idle = pygame.Surface((bd, bd), pygame.SRCALPHA, 32).convert_alpha()
-        pygame.draw.circle(self.joy_base_idle, (18, 28, 26, 78), (bd // 2, bd // 2), self.joy_base_r)
-        pygame.draw.circle(self.joy_base_idle, (235, 245, 240, 120), (bd // 2, bd // 2), self.joy_base_r, 3)
+        pygame.draw.circle(self.joy_base_idle, (248, 253, 242, 118), (bd // 2, bd // 2), self.joy_base_r)
+        pygame.draw.circle(self.joy_base_idle, (78, 134, 98, 165), (bd // 2, bd // 2), self.joy_base_r, 3)
 
         self.joy_base_active = pygame.Surface((bd, bd), pygame.SRCALPHA, 32).convert_alpha()
-        pygame.draw.circle(self.joy_base_active, (18, 28, 26, 130), (bd // 2, bd // 2), self.joy_base_r)
-        pygame.draw.circle(self.joy_base_active, (255, 215, 110, 210), (bd // 2, bd // 2), self.joy_base_r, 3)
+        pygame.draw.circle(self.joy_base_active, (248, 253, 242, 168), (bd // 2, bd // 2), self.joy_base_r)
+        pygame.draw.circle(self.joy_base_active, (64, 152, 96, 225), (bd // 2, bd // 2), self.joy_base_r, 3)
 
         kd = self.joy_knob_r * 2 + 4
         self.joy_knob_idle = pygame.Surface((kd, kd), pygame.SRCALPHA, 32).convert_alpha()
-        pygame.draw.circle(self.joy_knob_idle, (220, 235, 230, 120), (kd // 2, kd // 2), self.joy_knob_r)
-        pygame.draw.circle(self.joy_knob_idle, (255, 255, 255, 150), (kd // 2, kd // 2), self.joy_knob_r, 2)
+        pygame.draw.circle(self.joy_knob_idle, (255, 255, 252, 185), (kd // 2, kd // 2), self.joy_knob_r)
+        pygame.draw.circle(self.joy_knob_idle, (78, 138, 102, 200), (kd // 2, kd // 2), self.joy_knob_r, 2)
 
         self.joy_knob_active = pygame.Surface((kd, kd), pygame.SRCALPHA, 32).convert_alpha()
-        pygame.draw.circle(self.joy_knob_active, (245, 210, 105, 230), (kd // 2, kd // 2), self.joy_knob_r)
-        pygame.draw.circle(self.joy_knob_active, (255, 255, 255, 250), (kd // 2, kd // 2), self.joy_knob_r, 2)
+        pygame.draw.circle(self.joy_knob_active, (78, 174, 110, 225), (kd // 2, kd // 2), self.joy_knob_r)
+        pygame.draw.circle(self.joy_knob_active, (255, 255, 255, 245), (kd // 2, kd // 2), self.joy_knob_r, 2)
 
     def _build_buttons(self):
         self.buttons.empty()
         self.dpad_buttons.empty()
 
+        dw, dh = self._canvas_size()
+        sl, st, sr, sb = self.safe_insets
         r = self.btn_r
         d = self.btn_d
         move_left = (self.control_side == 'left')
         btn_font = pygame.font.Font(None, max(26, int(r * 0.86)))
         small_font = pygame.font.Font(None, max(21, int(r * 0.58)))
 
-        # Idle joystick center mirrors cleanly by control_side
+        step = int(r * 1.44)
+        edge_l = 30 + sl
+        edge_r = 30 + sr
+        edge_b = 24 + sb
+        edge_t = 28 + st
+
+        # Idle joystick / D-pad / A-B mirror cleanly respecting Android DisplayCutout safe insets
         if move_left:
-            self.joy_idle_center = (self.joy_base_r + 36, WINDOW_HEIGHT - self.joy_base_r - 26)
-            a_pos = (WINDOW_WIDTH - r - 34, WINDOW_HEIGHT - r - 28)
-            b_pos = (WINDOW_WIDTH - r - 34 - int(r * 2.15), WINDOW_HEIGHT - r - 28 - int(r * 1.05))
-            step = int(r * 1.44)
-            mcx = r + step + 26
+            self.joy_idle_center = (self.joy_base_r + edge_l, dh - self.joy_base_r - edge_b)
+            a_pos = (dw - r - edge_r, dh - r - edge_b)
+            b_pos = (dw - r - edge_r - int(r * 2.15), dh - r - edge_b - int(r * 1.05))
+            mcx = r + step + edge_l - 4
         else:
-            self.joy_idle_center = (WINDOW_WIDTH - self.joy_base_r - 36, WINDOW_HEIGHT - self.joy_base_r - 26)
-            a_pos = (r + 34, WINDOW_HEIGHT - r - 28)
-            b_pos = (r + 34 + int(r * 2.15), WINDOW_HEIGHT - r - 28 - int(r * 1.05))
-            step = int(r * 1.44)
-            mcx = WINDOW_WIDTH - r - step - 26
+            self.joy_idle_center = (dw - self.joy_base_r - edge_r, dh - self.joy_base_r - edge_b)
+            a_pos = (r + edge_l, dh - r - edge_b)
+            b_pos = (r + edge_l + int(r * 2.15), dh - r - edge_b - int(r * 1.05))
+            mcx = dw - r - step - edge_r + 4
 
         self.joy_anchor = self.joy_idle_center
         self.joy_knob = self.joy_idle_center
         self.joy_active = False
 
-        # Top utility pills
-        start_pos = (WINDOW_WIDTH // 2, 32)
-        pause_pos = (48, 32)
+        # Top utility pills (safe from top notch AND left/right punch-hole!)
+        start_pos = (dw // 2, edge_t + 6)
+        pause_pos = (edge_l + 22, edge_t + 6)
 
-        def make_circle_btn(label, fill_rgb, border_rgb, alpha=170):
+        def make_circle_btn(label, fill_rgb, border_rgb, alpha=192):
             surf = pygame.Surface((d, d), pygame.SRCALPHA, 32).convert_alpha()
             pygame.draw.circle(surf, (*fill_rgb, alpha), (r, r), r)
-            pygame.draw.circle(surf, (*border_rgb, min(255, alpha + 55)), (r, r), r, 3)
-            txt = btn_font.render(label, True, COLORS['white'])
+            pygame.draw.circle(surf, (*border_rgb, min(255, alpha + 50)), (r, r), r, 3)
+            txt = btn_font.render(label, True, (255, 255, 255))
             surf.blit(txt, txt.get_rect(center=(r, r)))
             return surf
 
-        def make_pill_btn(label, fill_rgb=(24, 34, 32)):
-            txt = small_font.render(label, True, COLORS['white'])
+        def make_pill_btn(label):
+            txt = small_font.render(label, True, (42, 74, 58))
             pad_x = 16
             pw = txt.get_width() + pad_x * 2
             ph = max(34, int(r * 0.78))
             surf = pygame.Surface((pw, ph), pygame.SRCALPHA, 32).convert_alpha()
-            pygame.draw.rect(surf, (*fill_rgb, 175), (0, 0, pw, ph), 0, ph // 2)
-            pygame.draw.rect(surf, (240, 210, 120, 180), (0, 0, pw, ph), 2, ph // 2)
+            pygame.draw.rect(surf, (250, 253, 244, 212), (0, 0, pw, ph), 0, ph // 2)
+            pygame.draw.rect(surf, (78, 138, 102, 220), (0, 0, pw, ph), 2, ph // 2)
             surf.blit(txt, txt.get_rect(center=(pw // 2, ph // 2)))
             return surf
 
-        Button(a_pos, make_circle_btn('A', (38, 120, 82), (170, 240, 195)), self.buttons, 'A')
-        Button(b_pos, make_circle_btn('B', (158, 52, 48), (245, 180, 170)), self.buttons, 'B')
+        Button(a_pos, make_circle_btn('A', (72, 168, 104), (255, 255, 255)), self.buttons, 'A')
+        Button(b_pos, make_circle_btn('B', (224, 96, 86), (255, 255, 255)), self.buttons, 'B')
         Button(start_pos, make_pill_btn('DEX'), self.buttons, 'start')
         Button(pause_pos, make_pill_btn('II'), self.buttons, 'pause')
 
-        # Classic 4-arrow D-pad (crisp drawn triangle arrows!)
-        mcy = WINDOW_HEIGHT - r - step - 22
+        # Classic 4-arrow D-pad (frosted cream discs + crisp sage arrows!)
+        mcy = dh - r - step - edge_b
         sz = max(12, int(r * 0.36))
         for key, pos, pts in (
             ('up', (mcx, mcy - step), [(r, r - sz), (r - sz, r + sz // 2), (r + sz, r + sz // 2)]),
@@ -138,9 +154,9 @@ class JoyPad:
             ('right', (mcx + step, mcy), [(r + sz, r), (r - sz // 2, r - sz), (r - sz // 2, r + sz)]),
         ):
             surf = pygame.Surface((d, d), pygame.SRCALPHA, 32).convert_alpha()
-            pygame.draw.circle(surf, (22, 34, 30, 165), (r, r), r)
-            pygame.draw.circle(surf, (232, 200, 108, 175), (r, r), r, 3)
-            pygame.draw.polygon(surf, (245, 250, 245, 235), pts)
+            pygame.draw.circle(surf, (248, 253, 242, 190), (r, r), r)
+            pygame.draw.circle(surf, (78, 138, 102, 215), (r, r), r, 3)
+            pygame.draw.polygon(surf, (42, 82, 62, 240), pts)
             Button(pos, surf, self.dpad_buttons, key)
 
     def set_control_mode(self, mode):
@@ -217,8 +233,10 @@ class JoyPad:
 
     @global_profiler.profile_func()
     def process_input(self, event, allow_movement=True):
-        px = event.x * WINDOW_WIDTH
-        py = event.y * WINDOW_HEIGHT
+        dw, dh = self._canvas_size()
+        sl, st, sr, sb = self.safe_insets
+        px = event.x * dw
+        py = event.y * dh
         fid = getattr(event, 'finger_id', 0)
 
         if event.type == pygame.FINGERDOWN:
@@ -243,10 +261,10 @@ class JoyPad:
                     self.joy_active = True
                     pad = self.joy_base_r + 10
                     if self.control_side == 'left':
-                        ax = max(pad, min(WINDOW_WIDTH * 0.46, px))
+                        ax = max(pad + sl, min(dw * 0.46, px))
                     else:
-                        ax = max(WINDOW_WIDTH * 0.54, min(WINDOW_WIDTH - pad, px))
-                    ay = max(pad + 44, min(WINDOW_HEIGHT - pad, py))
+                        ax = max(dw * 0.54, min(dw - pad - sr, px))
+                    ay = max(pad + 44 + st, min(dh - pad - sb, py))
                     self.joy_anchor = (int(ax), int(ay))
                     self.joy_knob = (int(ax), int(ay))
                     self._update_joystick_vector(px, py)

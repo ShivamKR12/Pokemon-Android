@@ -19,7 +19,10 @@ from ui import JoyPad
 from support import *
 from debug import debug, global_profiler
 from monster import Monster
-from android_lifecycle import LifecycleManager, is_back_event, is_edge_touch, open_url
+from android_lifecycle import (
+	LifecycleManager, is_back_event, is_edge_touch, open_url,
+	get_safe_insets, enable_android_cutout_mode,
+)
 from save_system import save_game, load_game, has_save, delete_save
 from story import (
 	EXTRA_NPCS, ARENA_WALLS, build_dialog_nodes, roll_wild_monsters,
@@ -41,11 +44,14 @@ class Game:
 		_ph = _info.current_h if _info.current_h > 0 else 1080
 		self._full_h = WINDOW_HEIGHT
 		self._full_w = max(WINDOW_WIDTH, int(round(WINDOW_HEIGHT * (_pw / max(1.0, float(_ph)))))) if _pw >= _ph else WINDOW_WIDTH
-		self._view_ox = (self._full_w - WINDOW_WIDTH) // 2
 		self._window_surf = pygame.display.set_mode((self._full_w, self._full_h), pygame.SCALED | pygame.FULLSCREEN)
-		self.display_surface = self._window_surf.subsurface((self._view_ox, 0, WINDOW_WIDTH, WINDOW_HEIGHT))
-		_inner_ref = self.display_surface
-		pygame.display.get_surface = lambda: _inner_ref
+		enable_android_cutout_mode()
+
+		# persistent settings (debug OFF, floating left joystick + right A/B, true edge-to-edge IMMERSIVE!)
+		self.settings_path = join(os.path.expanduser("~"), ".pokemon_rpg_settings.json")
+		self.game_settings = self._load_settings()
+
+		self._configure_display_surface()
 		self._window_surf.fill((255, 255, 255))
 		self.clock = pygame.time.Clock()
 
@@ -94,7 +100,7 @@ class Game:
 
 		# player monsters (New Game resets to starter choice inside house.tmx)
 		self.player_monsters = {
-			0: Monster('Sparchu', 8),
+			0: Monster('Sparchu', 10),
 		}
 		self.test_monsters = {
 			0: Monster('Finsta', 15),
@@ -111,7 +117,7 @@ class Game:
 		
 		# transition / tint
 		self.transition_target = None
-		self.tint_surf = pygame.Surface((WINDOW_WIDTH, WINDOW_HEIGHT))
+		self.tint_surf = pygame.Surface((self._view_w, WINDOW_HEIGHT))
 		self.tint_mode = 'untint'
 		self.tint_progress = 0
 		self.tint_direction = -1
@@ -123,10 +129,6 @@ class Game:
 			'A': False, 'B': False, 'start': False, 'escape': False, 'pause': False
 		}
 		self.just_pressed = self.input_state.copy()
-
-		# persistent settings (debug OFF by default, floating left joystick + right A/B by default!)
-		self.settings_path = join(os.path.expanduser("~"), ".pokemon_rpg_settings.json")
-		self.game_settings = self._load_settings()
 
 		# initial setup (world.tmx only; interiors lazy-load on doorway entry!)
 		self._tmx_paths = {}
@@ -145,6 +147,7 @@ class Game:
 		self.monster_index = MonsterIndex(
 			self.player_monsters, self.fonts, self.monster_frames,
 			badge_surfs=self.badge_surfs, get_badges=lambda: self.badges,
+			safe_insets=self._safe_insets,
 		)
 		self.index_open = False
 		self.battle = None
@@ -154,6 +157,7 @@ class Game:
 			self.fonts['big'],
 			control_mode=self.game_settings['control_mode'],
 			control_side=self.game_settings['control_side'],
+			safe_insets=self._safe_insets,
 		)
 		self._menu_anim = 0.0
 		self._menu_buttons = {}
@@ -161,20 +165,14 @@ class Game:
 		for _k in ('itch', 'github'):
 			try:
 				_s = pygame.image.load(join(BASE_DIR, 'assets', 'social', f'{_k}.png')).convert_alpha()
-				_s = pygame.transform.scale(_s, (48, 48))
-				self._social_icons[_k] = to_fast_colorkey(_s)
+				self._social_icons[_k] = pygame.transform.smoothscale(_s, (52, 52))
 			except Exception:
 				pass
-		self._dim_menu = pygame.Surface((WINDOW_WIDTH, WINDOW_HEIGHT), pygame.SRCALPHA, 32).convert_alpha()
-		self._dim_menu.fill((12, 34, 28, 195))
-		self._dim_settings = pygame.Surface((WINDOW_WIDTH, WINDOW_HEIGHT), pygame.SRCALPHA, 32).convert_alpha()
-		self._dim_settings.fill((12, 30, 26, 215))
-		self._dim_pause = pygame.Surface((WINDOW_WIDTH, WINDOW_HEIGHT), pygame.SRCALPHA, 32).convert_alpha()
-		self._dim_pause.fill((10, 24, 20, 205))
+		self._rebuild_overlay_surfaces()
 		self._menu_backdrop_cache = {}
 		self._draw_boot_splash(1.0, 'Ready!')
 		self._paint_outer_wings()
-		print(f"[SURF] driver={pygame.display.get_driver()} full={self._full_w}x{self._full_h} inner={WINDOW_WIDTH}x{WINDOW_HEIGHT}")
+		print(f"[SURF] driver={pygame.display.get_driver()} full={self._full_w}x{self._full_h} view={self._view_w}x{WINDOW_HEIGHT} mode={self.game_settings['display_mode']} safe={self._safe_insets}")
 		self._perf_timer = 0
 		self._perf_frames = 0
 		self._perf_upd = 0.0
@@ -182,8 +180,55 @@ class Game:
 		self._perf_flip = 0.0
 		self._apply_audio_setting()
 
+	def _configure_display_surface(self):
+		mode = self.game_settings.get('display_mode', 'immersive')
+		if mode == 'immersive':
+			self._view_ox = 0
+			self._view_w = self._full_w
+			self.display_surface = self._window_surf
+			self._safe_insets = get_safe_insets(self._view_w, WINDOW_HEIGHT, self._full_w, self._full_h)
+		else:
+			self._view_ox = (self._full_w - WINDOW_WIDTH) // 2
+			self._view_w = WINDOW_WIDTH
+			self.display_surface = self._window_surf.subsurface((self._view_ox, 0, WINDOW_WIDTH, WINDOW_HEIGHT))
+			# In FIT mode side wings already absorb any side punch-hole; keep top/bottom insets
+			sl, st, sr, sb = get_safe_insets(self._full_w, WINDOW_HEIGHT, self._full_w, self._full_h)
+			self._safe_insets = (max(0, sl - self._view_ox), st, max(0, sr - self._view_ox), sb)
+		_inner_ref = self.display_surface
+		pygame.display.get_surface = lambda: _inner_ref
+
+	def _rebuild_overlay_surfaces(self):
+		dw = self._view_w
+		self._dim_menu = pygame.Surface((dw, WINDOW_HEIGHT), pygame.SRCALPHA, 32).convert_alpha()
+		self._dim_menu.fill((242, 249, 236, 148))
+		self._dim_settings = pygame.Surface((dw, WINDOW_HEIGHT), pygame.SRCALPHA, 32).convert_alpha()
+		self._dim_settings.fill((236, 246, 232, 186))
+		self._dim_pause = pygame.Surface((dw, WINDOW_HEIGHT), pygame.SRCALPHA, 32).convert_alpha()
+		self._dim_pause.fill((234, 245, 234, 178))
+		self.tint_surf = pygame.Surface((dw, WINDOW_HEIGHT)).convert()
+		self.tint_surf.fill((242, 248, 238))
+
+	def _apply_display_mode(self):
+		self._configure_display_surface()
+		self._rebuild_overlay_surfaces()
+		self.all_sprites.display_surface = self.display_surface
+		self.joypad.set_display(self.display_surface, self._safe_insets)
+		self.monster_index.set_display(self.display_surface, self._safe_insets)
+		if self.battle is not None:
+			self.battle.display_surface = self.display_surface
+			self.battle.dw, self.battle.dh = self.display_surface.get_size()
+			self.battle.bg_surf = pygame.transform.scale(self.battle.bg_surf, (self.battle.dw, self.battle.dh)).convert()
+		self._invalidate_menu_backdrop()
+		self._paint_outer_wings()
+
 	def _load_settings(self):
-		defaults = {'control_mode': 'joystick', 'control_side': 'left', 'debug': False, 'audio_enabled': True}
+		defaults = {
+			'control_mode': 'joystick',
+			'control_side': 'left',
+			'display_mode': 'immersive',
+			'debug': False,
+			'audio_enabled': True,
+		}
 		try:
 			if os.path.exists(self.settings_path):
 				with open(self.settings_path, 'r', encoding='utf-8') as f:
@@ -193,6 +238,8 @@ class Game:
 							defaults[k] = loaded[k]
 		except Exception:
 			pass
+		if defaults['display_mode'] not in ('fit', 'immersive'):
+			defaults['display_mode'] = 'immersive'
 		return defaults
 
 	def _save_settings(self):
@@ -217,17 +264,17 @@ class Game:
 	def _paint_outer_wings(self):
 		if self._view_ox <= 0:
 			return
-		# Seamless deep emerald forest wings with slim brushed-gold dividers (zero black bars!)
-		pygame.draw.rect(self._window_surf, (14, 34, 28), (0, 0, self._view_ox, self._full_h))
-		rx = self._view_ox + WINDOW_WIDTH
-		pygame.draw.rect(self._window_surf, (14, 34, 28), (rx, 0, self._full_w - rx, self._full_h))
-		pygame.draw.line(self._window_surf, (232, 193, 90), (self._view_ox - 2, 0), (self._view_ox - 2, self._full_h), 2)
-		pygame.draw.line(self._window_surf, (232, 193, 90), (rx + 1, 0), (rx + 1, self._full_h), 2)
+		# Soft sunlit meadow-sage side wings matching bright world palette (NO dark green, NO gold divider!)
+		pygame.draw.rect(self._window_surf, (214, 232, 198), (0, 0, self._view_ox, self._full_h))
+		rx = self._view_ox + self._view_w
+		pygame.draw.rect(self._window_surf, (214, 232, 198), (rx, 0, self._full_w - rx, self._full_h))
+		pygame.draw.line(self._window_surf, (132, 174, 128), (self._view_ox - 1, 0), (self._view_ox - 1, self._full_h), 2)
+		pygame.draw.line(self._window_surf, (132, 174, 128), (rx, 0), (rx, self._full_h), 2)
 
 	def _remap_event(self, event):
 		if self._view_ox > 0:
 			if event.type in (pygame.FINGERDOWN, pygame.FINGERMOTION, pygame.FINGERUP):
-				nx = (event.x * self._full_w - self._view_ox) / float(WINDOW_WIDTH)
+				nx = (event.x * self._full_w - self._view_ox) / float(self._view_w)
 				return pygame.event.Event(event.type, x=nx, y=event.y, finger_id=getattr(event, 'finger_id', 0))
 			if event.type in (pygame.MOUSEBUTTONDOWN, pygame.MOUSEBUTTONUP):
 				return pygame.event.Event(event.type, pos=(event.pos[0] - self._view_ox, event.pos[1]), button=getattr(event, 'button', 1), touch=getattr(event, 'touch', False))
@@ -236,23 +283,23 @@ class Game:
 	def _draw_boot_splash(self, progress, status_text=''):
 		self._window_surf.fill((255, 255, 255))
 		self.display_surface.fill((255, 255, 255))
-		cx, cy = WINDOW_WIDTH // 2, WINDOW_HEIGHT // 2
+		cx, cy = self._view_w // 2, WINDOW_HEIGHT // 2
 		if self._boot_icon is not None:
 			self.display_surface.blit(self._boot_icon, self._boot_icon.get_rect(center=(cx, cy - 10)))
 
-		# Subtle emerald/gold loading bar near bottom of white screen
+		# Subtle meadow-green loading bar near bottom of white screen (NO gold!)
 		bw, bh = 320, 10
 		bx = cx - bw // 2
 		by = WINDOW_HEIGHT - 68
 		track = pygame.Rect(bx, by, bw, bh)
-		pygame.draw.rect(self.display_surface, (226, 234, 229), track, 0, 5)
+		pygame.draw.rect(self.display_surface, (232, 240, 232), track, 0, 5)
 		fill_w = max(0, min(bw, int(bw * max(0.0, min(1.0, progress)))))
 		if fill_w > 0:
-			pygame.draw.rect(self.display_surface, (39, 107, 83), (bx, by, fill_w, bh), 0, 5)
-		pygame.draw.rect(self.display_surface, (206, 172, 86), track, 1, 5)
+			pygame.draw.rect(self.display_surface, (76, 168, 107), (bx, by, fill_w, bh), 0, 5)
+		pygame.draw.rect(self.display_surface, (152, 198, 162), track, 1, 5)
 
 		if status_text and self._boot_font is not None:
-			txt = self._boot_font.render(status_text, True, (110, 128, 120))
+			txt = self._boot_font.render(status_text, True, (96, 126, 108))
 			self.display_surface.blit(txt, txt.get_rect(center=(cx, by + 24)))
 
 		pygame.display.flip()
@@ -283,8 +330,9 @@ class Game:
 		cached = self._menu_backdrop_cache.get(mode)
 		if cached is not None:
 			return cached
-		# Render overworld + dim ONCE into an opaque display-matched snapshot!
-		self.display_surface.fill('black')
+		# Render overworld + light sunlit mist dim ONCE into an opaque display-matched snapshot!
+		bg_col = (182, 224, 238) if self.current_map_name == 'world' else (0, 0, 0)
+		self.display_surface.fill(bg_col)
 		self.all_sprites.draw(self.player)
 		dim_surf = {
 			'MENU': self._dim_menu,
@@ -371,9 +419,10 @@ class Game:
 		for group in (self.all_sprites, self.collision_sprites, self.transition_sprites, self.character_sprites, self.monster_sprites):
 			group.empty()
 
-		# chunked map terrain background (avoids allocating a giant 5504x5504 ~120MB surface!)
+		# chunked map terrain background with COLORKEY TRANSPARENCY so near-shore Water sprites show cleanly!
 		chunk_tiles = 8
 		chunk_px = chunk_tiles * TILE_SIZE
+		chunk_ck = (254, 0, 253)
 		chunk_map = {}
 		for layer in ['Terrain', 'Terrain Top']:
 			if layer not in tmx_map.layernames:
@@ -383,6 +432,8 @@ class Game:
 				csurf = chunk_map.get((cx, cy))
 				if csurf is None:
 					csurf = pygame.Surface((chunk_px, chunk_px)).convert()
+					csurf.fill(chunk_ck)
+					csurf.set_colorkey(chunk_ck, pygame.RLEACCEL)
 					chunk_map[(cx, cy)] = csurf
 				csurf.blit(tile_surf, ((x - cx * chunk_tiles) * TILE_SIZE, (y - cy * chunk_tiles) * TILE_SIZE))
 		bg_chunks = [
@@ -390,6 +441,10 @@ class Game:
 			for (cx, cy), csurf in chunk_map.items()
 		]
 		self.all_sprites.set_bg_chunks(bg_chunks)
+		if map_name == 'world':
+			self.all_sprites.set_world_bounds((tmx_map.width * TILE_SIZE, tmx_map.height * TILE_SIZE))
+		else:
+			self.all_sprites.set_world_bounds(None)
 
 		# water 
 		if 'Water' in tmx_map.layernames:
@@ -524,110 +579,120 @@ class Game:
 						self.create_dialog(character)
 						character.can_rotate = False
 
-	def _draw_rpg_panel_btn(self, label, rect, bg='#1F3E36', border='#E8C15A', text_color='#FFFFFF'):
+	def _draw_rpg_panel_btn(self, label, rect, bg='#4CA86B', border='#327A4B', text_color='#FFFFFF'):
 		draw_tactile_btn(self.display_surface, rect, label, self.fonts['bold'], bg=bg, border=border, text_color=text_color, elevation=4, radius=12)
 		self._menu_buttons[label] = rect
 
 	def _draw_main_menu(self, dt):
-		# Cached opaque dimmed overworld snapshot (avoids redrawing whole map + SRCALPHA dim every frame!)
+		# Cached opaque light sunlit overworld snapshot (zero per-frame dark overlay!)
 		self.display_surface.blit(self._get_menu_backdrop('MENU'), (0, 0))
 
-		cx = WINDOW_WIDTH // 2
+		dw = self._view_w
+		sl, st, sr, sb = self._safe_insets
+		cx = sl + (dw - sl - sr) // 2
 		self._menu_anim += ANIMATION_SPEED * dt
 
-		# Subtle showcase sprites (Sparchu, Player, Cleaf)
-		for name, ox in (('Sparchu', -235), ('Cleaf', 235)):
+		# Subtle showcase sprites (Sparchu, Cleaf)
+		for name, ox in (('Sparchu', -240), ('Cleaf', 240)):
 			frames = self.monster_frames['monsters'].get(name, {}).get('idle', [])
 			if frames:
 				spr = frames[int(self._menu_anim) % len(frames)]
 				self.display_surface.blit(spr, spr.get_rect(center=(cx + ox, int(WINDOW_HEIGHT * 0.56))))
 
-		# Title banner
-		title_surf = self.fonts['big'].render("POKEMON RPG", True, '#F7D26A')
-		shadow_surf = self.fonts['big'].render("POKEMON RPG", True, '#0D1E1A')
-		t_rect = title_surf.get_rect(center=(cx, int(WINDOW_HEIGHT * 0.19)))
-		self.display_surface.blit(shadow_surf, t_rect.move(3, 3))
-		self.display_surface.blit(title_surf, t_rect)
+		# Warm Pokeball-red title with crisp white outline/shadow (NO gold!)
+		t_rect = self.fonts['big'].render("POKEMON RPG", True, '#D94B43').get_rect(center=(cx, int(WINDOW_HEIGHT * 0.19)))
+		white_t = self.fonts['big'].render("POKEMON RPG", True, '#FFFFFF')
+		for ox, oy in ((-3, 0), (3, 0), (0, -3), (0, 3), (-2, -2), (2, -2), (-2, 2), (2, 2)):
+			self.display_surface.blit(white_t, t_rect.move(ox, oy))
+		self.display_surface.blit(self.fonts['big'].render("POKEMON RPG", True, '#D94B43'), t_rect)
 
-		sub_surf = self.fonts['regular'].render("EXPLORE • COLLECT • BATTLE", True, '#CFE6D8')
-		self.display_surface.blit(sub_surf, sub_surf.get_rect(center=(cx, int(WINDOW_HEIGHT * 0.27))))
+		sub_surf = self.fonts['regular'].render("EXPLORE • COLLECT • BATTLE", True, '#2F5C48')
+		self.display_surface.blit(sub_surf, sub_surf.get_rect(center=(cx, int(WINDOW_HEIGHT * 0.275))))
 
-		# RPG menu buttons (CONTINUE + NEW GAME when a save exists!)
+		# Light warm RPG menu buttons (CONTINUE + NEW GAME when a save exists!)
 		self._menu_buttons.clear()
-		bw, bh = 260, 52
+		bw, bh = 264, 52
 		gap = 64
 		if self._has_save:
-			y0 = int(WINDOW_HEIGHT * 0.37)
-			self._draw_rpg_panel_btn("CONTINUE", pygame.Rect(cx - bw // 2, y0, bw, bh), bg='#276B53', border='#F7D26A')
-			self._draw_rpg_panel_btn("NEW GAME", pygame.Rect(cx - bw // 2, y0 + gap, bw, bh), bg='#2E5A4C', border='#8FD8B5')
-			self._draw_rpg_panel_btn("SETTINGS", pygame.Rect(cx - bw // 2, y0 + gap * 2, bw, bh), bg='#203F4B', border='#9AD1D4')
-			self._draw_rpg_panel_btn("QUIT", pygame.Rect(cx - bw // 2, y0 + gap * 3, bw, bh), bg='#5A2727', border='#E89A90')
+			y0 = int(WINDOW_HEIGHT * 0.365)
+			self._draw_rpg_panel_btn("CONTINUE", pygame.Rect(cx - bw // 2, y0, bw, bh), bg='#4CA86B', border='#FFFFFF')
+			self._draw_rpg_panel_btn("NEW GAME", pygame.Rect(cx - bw // 2, y0 + gap, bw, bh), bg='#58B09C', border='#FFFFFF')
+			self._draw_rpg_panel_btn("SETTINGS", pygame.Rect(cx - bw // 2, y0 + gap * 2, bw, bh), bg='#4E9EC2', border='#FFFFFF')
+			self._draw_rpg_panel_btn("QUIT", pygame.Rect(cx - bw // 2, y0 + gap * 3, bw, bh), bg='#E05B52', border='#FFFFFF')
 		else:
-			y0 = int(WINDOW_HEIGHT * 0.42)
-			self._draw_rpg_panel_btn("PLAY", pygame.Rect(cx - bw // 2, y0, bw, bh), bg='#276B53', border='#F7D26A')
-			self._draw_rpg_panel_btn("SETTINGS", pygame.Rect(cx - bw // 2, y0 + gap, bw, bh), bg='#203F4B', border='#9AD1D4')
-			self._draw_rpg_panel_btn("QUIT", pygame.Rect(cx - bw // 2, y0 + gap * 2, bw, bh), bg='#5A2727', border='#E89A90')
+			y0 = int(WINDOW_HEIGHT * 0.415)
+			self._draw_rpg_panel_btn("PLAY", pygame.Rect(cx - bw // 2, y0, bw, bh), bg='#4CA86B', border='#FFFFFF')
+			self._draw_rpg_panel_btn("SETTINGS", pygame.Rect(cx - bw // 2, y0 + gap, bw, bh), bg='#4E9EC2', border='#FFFFFF')
+			self._draw_rpg_panel_btn("QUIT", pygame.Rect(cx - bw // 2, y0 + gap * 2, bw, bh), bg='#E05B52', border='#FFFFFF')
 
-		# Bespoke pixel-art itch.io & GitHub cross-promo badges (bottom corners)
+		# Clean standard itch.io (red+white) & GitHub cross-promo badges (cutout-safe corners!)
 		if 'itch' in self._social_icons:
-			_ir = self._social_icons['itch'].get_rect(bottomleft=(26, WINDOW_HEIGHT - 22))
+			_ir = self._social_icons['itch'].get_rect(bottomleft=(26 + sl, WINDOW_HEIGHT - 22 - sb))
 			self.display_surface.blit(self._social_icons['itch'], _ir)
 			self._menu_buttons['__ITCH__'] = _ir.inflate(12, 12)
 		if 'github' in self._social_icons:
-			_gr = self._social_icons['github'].get_rect(bottomright=(WINDOW_WIDTH - 26, WINDOW_HEIGHT - 22))
+			_gr = self._social_icons['github'].get_rect(bottomright=(dw - 26 - sr, WINDOW_HEIGHT - 22 - sb))
 			self.display_surface.blit(self._social_icons['github'], _gr)
 			self._menu_buttons['__GITHUB__'] = _gr.inflate(12, 12)
 
 	def _draw_settings_menu(self):
 		self.display_surface.blit(self._get_menu_backdrop('SETTINGS'), (0, 0))
 
-		cx = WINDOW_WIDTH // 2
-		panel = pygame.Rect(cx - 260, 38, 520, WINDOW_HEIGHT - 76)
-		pygame.draw.rect(self.display_surface, '#182C28', panel, 0, 16)
-		pygame.draw.rect(self.display_surface, '#E8C15A', panel, 3, 16)
+		dw = self._view_w
+		sl, st, sr, sb = self._safe_insets
+		cx = sl + (dw - sl - sr) // 2
+		panel = pygame.Rect(cx - 270, 26, 540, WINDOW_HEIGHT - 52)
+		pygame.draw.rect(self.display_surface, (164, 194, 170), panel.move(0, 5), 0, 18)
+		pygame.draw.rect(self.display_surface, '#FAFDF5', panel, 0, 18)
+		pygame.draw.rect(self.display_surface, '#4E8A6E', panel, 3, 18)
 
-		title = self.fonts['big'].render("SETTINGS", True, '#F7D26A')
-		self.display_surface.blit(title, title.get_rect(center=(cx, 84)))
+		title = self.fonts['big'].render("SETTINGS", True, '#2F5C48')
+		self.display_surface.blit(title, title.get_rect(center=(cx, 72)))
 
 		self._menu_buttons.clear()
-		bw, bh = 440, 50
+		bw, bh = 460, 48
 		ctrl_label = f"CONTROLS: {'JOYSTICK' if self.game_settings['control_mode'] == 'joystick' else 'ARROWS'}"
 		side_label = f"CONTROL SIDE: {self.game_settings['control_side'].upper()}"
+		disp_label = f"DISPLAY: {self.game_settings['display_mode'].upper()}"
 		dbg_label = f"DEBUG INFO: {'ON' if self.game_settings['debug'] else 'OFF'}"
 		aud_label = f"AUDIO: {'ON' if self.game_settings['audio_enabled'] else 'OFF'}"
 
-		self._draw_rpg_panel_btn(ctrl_label, pygame.Rect(cx - bw // 2, 134, bw, bh), bg='#21463E', border='#8FD8B5')
-		self._draw_rpg_panel_btn(side_label, pygame.Rect(cx - bw // 2, 198, bw, bh), bg='#21463E', border='#8FD8B5')
-		self._draw_rpg_panel_btn(dbg_label, pygame.Rect(cx - bw // 2, 262, bw, bh), bg='#21463E', border='#8FD8B5')
-		self._draw_rpg_panel_btn(aud_label, pygame.Rect(cx - bw // 2, 326, bw, bh), bg='#21463E', border='#8FD8B5')
-		self._draw_rpg_panel_btn("BACK", pygame.Rect(cx - 120, 408, 240, 50), bg='#3A4A46', border='#E8C15A')
+		self._draw_rpg_panel_btn(ctrl_label, pygame.Rect(cx - bw // 2, 118, bw, bh), bg='#EAF3E4', border='#6AA182', text_color='#243C32')
+		self._draw_rpg_panel_btn(side_label, pygame.Rect(cx - bw // 2, 174, bw, bh), bg='#EAF3E4', border='#6AA182', text_color='#243C32')
+		self._draw_rpg_panel_btn(disp_label, pygame.Rect(cx - bw // 2, 230, bw, bh), bg='#E3F2F8', border='#4E9EC2', text_color='#244252')
+		self._draw_rpg_panel_btn(dbg_label, pygame.Rect(cx - bw // 2, 286, bw, bh), bg='#EAF3E4', border='#6AA182', text_color='#243C32')
+		self._draw_rpg_panel_btn(aud_label, pygame.Rect(cx - bw // 2, 342, bw, bh), bg='#EAF3E4', border='#6AA182', text_color='#243C32')
+		self._draw_rpg_panel_btn("BACK", pygame.Rect(cx - 125, 418, 250, 50), bg='#4CA86B', border='#327A4B', text_color='#FFFFFF')
 
 	def _draw_pause_menu(self):
 		self.display_surface.blit(self._get_menu_backdrop('PAUSED'), (0, 0))
 
-		cx = WINDOW_WIDTH // 2
-		panel = pygame.Rect(cx - 190, 58, 380, WINDOW_HEIGHT - 116)
-		pygame.draw.rect(self.display_surface, '#182C28', panel, 0, 16)
-		pygame.draw.rect(self.display_surface, '#E8C15A', panel, 3, 16)
+		dw = self._view_w
+		sl, st, sr, sb = self._safe_insets
+		cx = sl + (dw - sl - sr) // 2
+		panel = pygame.Rect(cx - 195, 50, 390, WINDOW_HEIGHT - 100)
+		pygame.draw.rect(self.display_surface, (164, 194, 170), panel.move(0, 5), 0, 18)
+		pygame.draw.rect(self.display_surface, '#FAFDF5', panel, 0, 18)
+		pygame.draw.rect(self.display_surface, '#4E8A6E', panel, 3, 18)
 
-		title = self.fonts['big'].render("PAUSED", True, '#F7D26A')
-		self.display_surface.blit(title, title.get_rect(center=(cx, 108)))
+		title = self.fonts['big'].render("PAUSED", True, '#2F5C48')
+		self.display_surface.blit(title, title.get_rect(center=(cx, 100)))
 
 		self._menu_buttons.clear()
-		bw, bh = 280, 52
-		y0, gap = 160, 68
-		self._draw_rpg_panel_btn("RESUME", pygame.Rect(cx - bw // 2, y0, bw, bh), bg='#276B53', border='#F7D26A')
-		self._draw_rpg_panel_btn("SETTINGS", pygame.Rect(cx - bw // 2, y0 + gap, bw, bh), bg='#203F4B', border='#9AD1D4')
-		self._draw_rpg_panel_btn("MAIN MENU", pygame.Rect(cx - bw // 2, y0 + gap * 2, bw, bh), bg='#3A4A46', border='#E8C15A')
-		self._draw_rpg_panel_btn("QUIT", pygame.Rect(cx - bw // 2, y0 + gap * 3, bw, bh), bg='#5A2727', border='#E89A90')
+		bw, bh = 286, 50
+		y0, gap = 152, 66
+		self._draw_rpg_panel_btn("RESUME", pygame.Rect(cx - bw // 2, y0, bw, bh), bg='#4CA86B', border='#327A4B')
+		self._draw_rpg_panel_btn("SETTINGS", pygame.Rect(cx - bw // 2, y0 + gap, bw, bh), bg='#4E9EC2', border='#357A98')
+		self._draw_rpg_panel_btn("MAIN MENU", pygame.Rect(cx - bw // 2, y0 + gap * 2, bw, bh), bg='#EAF3E4', border='#6AA182', text_color='#243C32')
+		self._draw_rpg_panel_btn("QUIT", pygame.Rect(cx - bw // 2, y0 + gap * 3, bw, bh), bg='#E05B52', border='#B33E36')
 
-		# Badge Case preview along the bottom edge of Pause card
+		# Clean light Badge Case preview along the bottom edge of Pause card
 		by = panel.bottom - 52
 		bx0 = cx - (len(BADGE_ORDER) * 44) // 2 + 2
 		for i, bid in enumerate(BADGE_ORDER):
 			slot = pygame.Rect(bx0 + i * 44, by, 38, 38)
-			pygame.draw.rect(self.display_surface, (16, 28, 24), slot, 0, 8)
-			pygame.draw.rect(self.display_surface, '#E8C15A' if bid in self.badges else '#3D524B', slot, 2, 8)
+			pygame.draw.rect(self.display_surface, '#EFF6E8', slot, 0, 8)
+			pygame.draw.rect(self.display_surface, '#4CA86B' if bid in self.badges else '#C5D4C2', slot, 2, 8)
 			bsurf = self.badge_surfs.get(bid)
 			if bsurf is not None:
 				spr = pygame.transform.scale(bsurf, (30, 30))
@@ -656,7 +721,7 @@ class Game:
 		if action.startswith('pick_starter:'):
 			name = action.split(':', 1)[1]
 			self.player_monsters.clear()
-			self.player_monsters[0] = Monster(name, 8)
+			self.player_monsters[0] = Monster(name, 10)
 			self.story_flags['starter_chosen'] = True
 			self._play_sfx('success')
 			save_game(self)
@@ -709,6 +774,7 @@ class Game:
 			opponent_character = character,
 			sounds = self.audio,
 			on_catch = self._on_monster_caught,
+			safe_insets = self._safe_insets,
 		)
 		self.tint_mode = 'tint'
 
@@ -726,7 +792,7 @@ class Game:
 		self.story_flags = {'starter_chosen': False, 'game_cleared': False, 'shiny_charm': False, 'collector_done': False}
 		self.stats = {'battles_won': 0, 'monsters_caught': 0, 'shinies_caught': 0}
 		self.player_monsters.clear()
-		self.player_monsters[0] = Monster('Sparchu', 8)
+		self.player_monsters[0] = Monster('Sparchu', 10)
 		self._has_save = False
 		self.setup(self._get_tmx('house'), 'world', map_name='house')
 		self._invalidate_menu_backdrop()
@@ -758,7 +824,7 @@ class Game:
 		target_map = data.get('current_map', 'world')
 		if target_map not in self._tmx_paths:
 			target_map = 'world'
-		start_pos = 'world' if target_map in ('house', 'hospital', 'hospital2') else ('entrance' if target_map in ('plant', 'water', 'fire', 'arena') else 'house')
+		start_pos = 'world' if target_map in ('house', 'house2', 'house3', 'hospital', 'hospital2') else ('entrance' if target_map in ('plant', 'water', 'fire', 'arena') else 'house')
 		self.setup(self._get_tmx(target_map), start_pos, map_name=target_map)
 		saved_pos = data.get('player_pos')
 		if saved_pos and len(saved_pos) == 2:
@@ -779,6 +845,7 @@ class Game:
 				on_action=self._on_dialog_action,
 				title_font=self.fonts['bold'],
 				click_sound=self.audio.get('click') if self.game_settings.get('audio_enabled', True) else None,
+				safe_insets=self._safe_insets,
 			)
 
 	@global_profiler.profile_func()
@@ -898,19 +965,22 @@ class Game:
 
 	@global_profiler.profile_func()
 	def draw_game_over(self):
-		
-		# background tint
-		self.tint_surf.set_alpha(200)
+		# airy light mist tint + crisp cream card
+		self.tint_surf.set_alpha(205)
 		self.display_surface.blit(self.tint_surf, (0,0))
 
-		# text
-		game_over_text = self.fonts['bold'].render('Game Over', False, COLORS['white'])
-		prompt_text = self.fonts['regular'].render('Press SPACE to close', False, COLORS['white'])
-		game_over_rect = game_over_text.get_rect(center = (WINDOW_WIDTH / 2, WINDOW_HEIGHT / 2 - 30))
-		prompt_rect = prompt_text.get_rect(center = (WINDOW_WIDTH / 2, WINDOW_HEIGHT / 2 + 30))
+		cx = self._view_w / 2
+		cy = WINDOW_HEIGHT / 2
+		card = pygame.Rect(0, 0, 420, 180)
+		card.center = (cx, cy)
+		pygame.draw.rect(self.display_surface, (164, 194, 170), card.move(0, 5), 0, 18)
+		pygame.draw.rect(self.display_surface, '#FAFDF5', card, 0, 18)
+		pygame.draw.rect(self.display_surface, '#E05B52', card, 3, 18)
 
-		self.display_surface.blit(game_over_text, game_over_rect)
-		self.display_surface.blit(prompt_text, prompt_rect)
+		game_over_text = self.fonts['bold'].render('Game Over', False, '#D94B43')
+		prompt_text = self.fonts['regular'].render('Tap anywhere to continue', False, '#2F5C48')
+		self.display_surface.blit(game_over_text, game_over_text.get_rect(center = (cx, cy - 26)))
+		self.display_surface.blit(prompt_text, prompt_text.get_rect(center = (cx, cy + 28)))
 
 	@global_profiler.profile_func()
 	def check_evolution(self):
@@ -975,7 +1045,8 @@ class Game:
 				get_input_state = lambda: (self.input_state, self.just_pressed),
 				opponent_character = None,
 				sounds = self.audio,
-				on_catch = self._on_monster_caught)
+				on_catch = self._on_monster_caught,
+				safe_insets = self._safe_insets)
 			
 			self.tint_mode = 'tint'
 
@@ -1020,6 +1091,12 @@ class Game:
 						nxt = 'right' if self.game_settings['control_side'] == 'left' else 'left'
 						self.game_settings['control_side'] = nxt
 						self.joypad.set_control_side(nxt)
+						self._save_settings()
+					elif label.startswith('DISPLAY:'):
+						self._play_sfx('click')
+						nxt = 'fit' if self.game_settings['display_mode'] == 'immersive' else 'immersive'
+						self.game_settings['display_mode'] = nxt
+						self._apply_display_mode()
 						self._save_settings()
 					elif label.startswith('DEBUG INFO:'):
 						self.game_settings['debug'] = not self.game_settings['debug']
@@ -1067,7 +1144,7 @@ class Game:
 				self._clean_exit()
 			delta_time = min(0.05, self.clock.tick(60) / 1000)
 			global_profiler.start_frame()
-			self.display_surface.fill('black')
+			self.display_surface.fill((120, 198, 224) if self.current_map_name == 'world' else (0, 0, 0))
 
 			# reset per-frame input
 			for key in self.just_pressed:
@@ -1092,7 +1169,7 @@ class Game:
 							self._clean_exit()
 					elif event.type == pygame.FINGERUP:
 						if not is_edge_touch(event, bottom_margin=0.04, top_margin=0.02):
-							self._handle_menu_tap((event.x * WINDOW_WIDTH, event.y * WINDOW_HEIGHT))
+							self._handle_menu_tap((event.x * self._view_w, event.y * WINDOW_HEIGHT))
 					elif event.type == pygame.MOUSEBUTTONUP and not getattr(event, 'touch', False):
 						self._handle_menu_tap(event.pos)
 					continue
@@ -1102,7 +1179,7 @@ class Game:
 						self._invalidate_menu_backdrop()
 						self.screen_state = 'MENU'
 					elif event.type == pygame.FINGERUP and self._ending_btn_rect:
-						px, py = event.x * WINDOW_WIDTH, event.y * WINDOW_HEIGHT
+						px, py = event.x * self._view_w, event.y * WINDOW_HEIGHT
 						if self._ending_btn_rect.collidepoint(px, py):
 							self._play_sfx('click')
 							self._invalidate_menu_backdrop()
